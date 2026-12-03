@@ -16,6 +16,8 @@ public:
 	void PlayerTick(float Dt) override;
 	AFootieMatch* GetMatch();
 	bool bPaused = false;
+	int32 PauseRow = 0;   // Resume, Restart match, Quit to menu
+	static constexpr int32 NumPauseRows = 3;
 protected:
 	void BeginPlay() override;
 private:
@@ -24,4 +26,7 @@ private:
 	bool bShootHeld = false, bLobHeld = false;
 	bool Down(std::initializer_list<FKey> Keys) const;
 	bool Pressed(std::initializer_list<FKey> Keys) const;
+	FFootieMenuInput ReadMenu(float Dt);
+	void SetPaused(bool bOn);
+	float NavCool = 0.f;
 };

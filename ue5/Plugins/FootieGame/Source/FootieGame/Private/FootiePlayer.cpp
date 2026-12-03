@@ -83,16 +83,19 @@ void AFootiePlayer::StartKick(EFootieKick Kind, float Lead, bool bLeftFoot, TFun
 {
 	bKicking = true; KickTimer = Lead; PendingHit = MoveTemp(OnHit);
 	if (!Match) return;
-	if (UAnimSequenceBase* Anim = Match->KickAnimFor(Kind))
-	{
-		if (UAnimInstance* AI = GetMesh()->GetAnimInstance())
-		{
-			// start the clip so its contact frame lines up with the hit
-			const float Contact = Match->KickContactTime;
-			AI->PlaySlotAnimationAsDynamicMontage(Anim, Match->AnimSlot, 0.08f, 0.25f, 1.f, 1, -1.f, FMath::Max(0.f, Contact - Lead));
-		}
-	}
+	// start the clip so its contact frame lines up with the hit
+	if (UAnimSequenceBase* Anim = Match->KickAnimFor(Kind)) PlayOneShot(Anim, FMath::Max(0.f, Match->KickContactTime - Lead));
 	(void)bLeftFoot; // mirroring needs a mirror table on the retargeted skeleton; right-foot clips are used for both
+}
+
+void AFootiePlayer::PlayOneShot(UAnimSequenceBase* Anim, float StartAt, bool bRecord)
+{
+	if (!Anim || !Match) return;
+	if (UAnimInstance* AI = GetMesh()->GetAnimInstance())
+	{
+		AI->PlaySlotAnimationAsDynamicMontage(Anim, Match->AnimSlot, 0.08f, 0.25f, 1.f, 1, -1.f, FMath::Clamp(StartAt, 0.f, Anim->GetPlayLength() - 0.05f));
+		if (bRecord) Match->NoteAnim(this, Anim, StartAt);
+	}
 }
 
 void AFootiePlayer::StartDive(float Side, float Height)

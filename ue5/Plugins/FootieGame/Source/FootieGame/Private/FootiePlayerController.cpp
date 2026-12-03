@@ -35,18 +35,59 @@ bool AFootiePlayerController::Pressed(std::initializer_list<FKey> Keys) const
 	return false;
 }
 
+FFootieMenuInput AFootiePlayerController::ReadMenu(float Dt)
+{
+	FFootieMenuInput In;
+	if (Pressed({ EKeys::Up, EKeys::W, EKeys::Gamepad_DPad_Up })) In.Up = -1;
+	if (Pressed({ EKeys::Down, EKeys::S, EKeys::Gamepad_DPad_Down })) In.Up = 1;
+	if (Pressed({ EKeys::Left, EKeys::A, EKeys::Gamepad_DPad_Left })) In.Side = -1;
+	if (Pressed({ EKeys::Right, EKeys::D, EKeys::Gamepad_DPad_Right })) In.Side = 1;
+	// left stick with a repeat delay
+	NavCool = FMath::Max(0.f, NavCool - Dt);
+	const float SX = GetInputAnalogKeyState(EKeys::Gamepad_LeftX), SY = GetInputAnalogKeyState(EKeys::Gamepad_LeftY);
+	if (NavCool <= 0.f && FMath::Max(FMath::Abs(SX), FMath::Abs(SY)) > 0.6f)
+	{
+		if (FMath::Abs(SY) >= FMath::Abs(SX)) In.Up = SY > 0 ? -1 : 1; else In.Side = SX > 0 ? 1 : -1;
+		NavCool = 0.22f;
+	}
+	In.bConfirm = Pressed({ EKeys::Enter, EKeys::SpaceBar, EKeys::J, EKeys::Gamepad_FaceButton_Bottom });
+	In.bBack = Pressed({ EKeys::BackSpace, EKeys::Gamepad_FaceButton_Right });
+	return In;
+}
+
+void AFootiePlayerController::SetPaused(bool bOn)
+{
+	bPaused = bOn; PauseRow = 0;
+	UGameplayStatics::SetGamePaused(this, bPaused);
+}
+
 void AFootiePlayerController::PlayerTick(float Dt)
 {
 	Super::PlayerTick(Dt);
 	AFootieMatch* M = GetMatch();
 	if (!M) return;
 	// keep the broadcast camera even if the game mode re-targets the view on spawn
-	if (M->BroadcastCam && GetViewTarget() != M->BroadcastCam) SetViewTarget(M->BroadcastCam);
-	if (Pressed({ EKeys::Escape, EKeys::P, EKeys::Gamepad_Special_Right }))
+	// (another CameraActor set as view target, e.g. a photo/debug camera, is left alone)
+	AActor* VT = GetViewTarget();
+	if (M->BroadcastCam && VT != M->BroadcastCam && (!VT || VT == this || !VT->IsA<ACameraActor>())) SetViewTarget(M->BroadcastCam);
+	const bool bPauseKey = Pressed({ EKeys::Escape, EKeys::P, EKeys::Gamepad_Special_Right });
+	if (bPaused)
 	{
-		bPaused = !bPaused; UGameplayStatics::SetGamePaused(this, bPaused);
+		const FFootieMenuInput In = ReadMenu(Dt);
+		PauseRow = (PauseRow + In.Up + NumPauseRows) % NumPauseRows;
+		if (bPauseKey || In.bBack || (In.bConfirm && PauseRow == 0)) { SetPaused(false); return; }
+		if (In.bConfirm && PauseRow == 1) { SetPaused(false); M->RestartMatch(); return; }
+		if (In.bConfirm && PauseRow == 2) { SetPaused(false); M->QuitToMenu(); return; }
+		return;
 	}
-	if (bPaused) return;
+	if (M->WantsMenuInput())
+	{
+		// setup screen, half / full time panels, replay skip
+		M->SetInput(FFootieInput());
+		M->MenuInput(ReadMenu(Dt));
+		return;
+	}
+	if (bPauseKey && M->CanPause()) { SetPaused(true); return; }
 	if (Pressed({ EKeys::C, EKeys::Gamepad_Special_Left })) M->CycleCamera();
 
 	// stick / keys -> camera-relative world direction -> pitch space

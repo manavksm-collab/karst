@@ -7,6 +7,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "FootieTeams.h"
 
 using namespace Footie;
 
@@ -24,6 +25,7 @@ void AFootieHUD::DrawHUD()
 	if (!Match) for (TActorIterator<AFootieMatch> It(GetWorld()); It; ++It) { Match = *It; break; }
 	if (!Match || !Canvas || !Match->Ball) return;
 	const float SW = Canvas->SizeX, SH = Canvas->SizeY, U = SH / 1080.f;
+	if (Match->State == EFootieState::Menu) { Menu(); return; }
 	const FFootieTeam& H = Match->Teams[0]; const FFootieTeam& A = Match->Teams[1];
 
 	// scorebug
@@ -40,7 +42,7 @@ void AFootieHUD::DrawHUD()
 	Text(Clock, BX + 320 * U, BY + 10 * U, FLinearColor(1, 0.85f, 0.3f), 1.3f * U);
 
 	// banner
-	if (Match->BannerTime > 0)
+	if (Match->BannerTime > 0 && Match->State != EFootieState::HalfTime && Match->State != EFootieState::FullTime && !Match->IsReplaying())
 	{
 		const float Alpha = FMath::Clamp(Match->BannerTime * 2, 0.f, 1.f);
 		DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.7f * Alpha), 0, SH * 0.36f, SW, 110 * U);
@@ -81,16 +83,93 @@ void AFootieHUD::DrawHUD()
 			if (P) Dot(P->Pos.X, P->Pos.Y, P == Match->Controlled ? FLinearColor(1, 0.85f, 0.1f) : Match->Teams[t].Def.Shirt, (P == Match->Controlled ? 9 : 7) * U);
 	Dot(Match->Ball->Pos.X, Match->Ball->Pos.Y, FLinearColor::White, 6 * U);
 
-	if (Match->State == EFootieState::HalfTime || Match->State == EFootieState::FullTime) Stats(SW / 2, SH * 0.48f);
+	// goal scorer lower third
+	if (Match->LowerTime > 0 && !Match->IsReplaying())
+	{
+		const float Fade = FMath::Clamp(Match->LowerTime * 2, 0.f, 1.f), LW = 760 * U, LX = SW / 2 - LW / 2, LY = SH * 0.7f;
+		DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.85f * Fade), LX, LY, LW, 54 * U);
+		DrawRect(FLinearColor(1, 0.8f, 0.2f, Fade), LX, LY, 8 * U, 54 * U);
+		Text(Match->Lower, SW / 2, LY + 12 * U, FLinearColor(1, 1, 1, Fade), 1.35f * U, true);
+	}
+
+	// replay badge
+	if (Match->IsReplaying())
+	{
+		DrawRect(FLinearColor(0.75f, 0.05f, 0.08f, 0.9f), SW - 300 * U, 34 * U, 260 * U, 46 * U);
+		Text(TEXT("REPLAY"), SW - 170 * U, 42 * U, FLinearColor::White, 1.5f * U, true);
+		Text(TEXT("Space / A to skip"), SW - 170 * U, 88 * U, FLinearColor(1, 1, 1, 0.8f), 0.85f * U, true);
+	}
+
+	if (Match->State == EFootieState::HalfTime || Match->State == EFootieState::FullTime)
+	{
+		Stats(SW / 2, SH * 0.3f);
+		Options(Match->PanelOptions(), Match->PanelRow, SW / 2, SH * 0.3f + 38 * U * 10.4f);
+	}
 
 	if (AFootiePlayerController* PC = Cast<AFootiePlayerController>(PlayerOwner))
 		if (PC->bPaused)
 		{
-			DrawRect(FLinearColor(0, 0, 0, 0.55f), 0, 0, SW, SH);
-			Text(TEXT("PAUSED"), SW / 2, SH * 0.3f, FLinearColor::White, 3 * U, true);
-			Text(TEXT("Move WASD/stick  Sprint Shift/RT  Pass J/A  Shoot K/B (hold)  Through L/Y  Lob I/X (hold)"), SW / 2, SH * 0.42f, FLinearColor::White, 1.f * U, true);
-			Text(TEXT("Finesse E/RB  Jockey E/LT  Switch Q/LB  Camera C/Back  Pause Esc/Start"), SW / 2, SH * 0.46f, FLinearColor::White, 1.f * U, true);
+			DrawRect(FLinearColor(0, 0, 0, 0.6f), 0, 0, SW, SH);
+			Text(TEXT("PAUSED"), SW / 2, SH * 0.2f, FLinearColor::White, 3 * U, true);
+			Options({ TEXT("Resume"), TEXT("Restart match"), TEXT("Quit to menu") }, PC->PauseRow, SW / 2, SH * 0.33f);
+			Controls(SW / 2, SH * 0.62f, U);
 		}
+}
+
+void AFootieHUD::Controls(float CX, float Y, float U)
+{
+	const FLinearColor C(0.85f, 0.88f, 0.92f);
+	Text(TEXT("Move WASD / left stick    Sprint Shift / RT    Pass J, Space / A    Shoot K (hold) / B"), CX, Y, C, 0.95f * U, true);
+	Text(TEXT("Through ball L / Y    Lob or cross I (hold) / X    Finesse E + K / RB + B    Jockey E / LT"), CX, Y + 32 * U, C, 0.95f * U, true);
+	Text(TEXT("Switch player Q / LB    Defending: tackle J or K, call press L    Camera C / Back    Pause P, Esc / Start"), CX, Y + 64 * U, C, 0.95f * U, true);
+}
+
+void AFootieHUD::Options(const TArray<FString>& Items, int32 Selected, float CX, float Y)
+{
+	const float U = Canvas->SizeY / 1080.f, W = 420 * U, H = 50 * U;
+	for (int32 i = 0; i < Items.Num(); ++i)
+	{
+		const bool bSel = i == Selected; const float RY = Y + i * (H + 10 * U);
+		DrawRect(bSel ? FLinearColor(1.f, 0.78f, 0.15f, 0.95f) : FLinearColor(0.02f, 0.03f, 0.06f, 0.85f), CX - W / 2, RY, W, H);
+		Text(Items[i], CX, RY + 12 * U, bSel ? FLinearColor(0.05f, 0.05f, 0.05f) : FLinearColor::White, 1.2f * U, true);
+	}
+}
+
+void AFootieHUD::Menu()
+{
+	const float SW = Canvas->SizeX, SH = Canvas->SizeY, U = SH / 1080.f;
+	DrawRect(FLinearColor(0.f, 0.01f, 0.03f, 0.45f), 0, 0, SW, SH);
+	Text(TEXT("FOOTie"), SW / 2, 70 * U, FLinearColor::White, 4.f * U, true);
+	Text(TEXT("Match setup"), SW / 2, 160 * U, FLinearColor(1, 0.85f, 0.3f), 1.3f * U, true);
+	const FFootieTeamDef H = FootieTeams::Get(Match->MenuHome); FFootieTeamDef A = FootieTeams::Get(Match->MenuAway);
+	FootieTeams::ResolveKitClash(H, A);
+	struct FRow { FString L, V; FLinearColor C; bool bValue; };
+	const TArray<FRow> Rows = {
+		{ TEXT("Home"), FString::Printf(TEXT("%s   (%s, OVR %d)"), *H.Name, *H.Formation, H.Ovr), H.Shirt, true },
+		{ TEXT("Away"), FString::Printf(TEXT("%s   (%s, OVR %d)"), *A.Name, *A.Formation, A.Ovr), A.Shirt, true },
+		{ TEXT("Difficulty"), AFootieMatch::DiffName(Match->MenuDiff), FLinearColor::Transparent, true },
+		{ TEXT("Match length"), FString::Printf(TEXT("%d min"), AFootieMatch::LenMinutes(Match->MenuLen)), FLinearColor::Transparent, true },
+		{ TEXT("Mode"), Match->bMenuWatch ? TEXT("Watch: CPU vs CPU") : TEXT("Play: you are the home team"), FLinearColor::Transparent, true },
+		{ TEXT("KICK OFF"), TEXT(""), FLinearColor::Transparent, false },
+		{ TEXT("Quit"), TEXT(""), FLinearColor::Transparent, false } };
+	const float W = 900 * U, RH = 58 * U, X0 = SW / 2 - W / 2; float Y = 230 * U;
+	for (int32 i = 0; i < Rows.Num(); ++i)
+	{
+		const bool bSel = i == Match->MenuRow; const FRow& R = Rows[i];
+		if (i == 5) Y += 18 * U;
+		DrawRect(bSel ? FLinearColor(1.f, 0.78f, 0.15f, 0.95f) : FLinearColor(0.02f, 0.03f, 0.06f, 0.85f), X0, Y, W, RH);
+		const FLinearColor TC = bSel ? FLinearColor(0.05f, 0.05f, 0.05f) : FLinearColor::White;
+		if (R.bValue)
+		{
+			Text(R.L, X0 + 28 * U, Y + 15 * U, TC, 1.15f * U);
+			if (R.C.A > 0) DrawRect(R.C, X0 + 250 * U, Y + 14 * U, 30 * U, 30 * U);
+			Text(FString::Printf(TEXT("<  %s  >"), *R.V), X0 + 300 * U, Y + 15 * U, TC, 1.15f * U);
+		}
+		else Text(R.L, SW / 2, Y + 13 * U, TC, 1.35f * U, true);
+		Y += RH + 8 * U;
+	}
+	Text(TEXT("Up / Down to choose, Left / Right to change, Enter / Space / A to confirm"), SW / 2, Y + 20 * U, FLinearColor(0.8f, 0.85f, 0.9f), 1.f * U, true);
+	Controls(SW / 2, SH - 140 * U, U);
 }
 
 void AFootieHUD::Stats(float CX, float Y)
@@ -118,5 +197,8 @@ void AFootieHUD::Stats(float CX, float Y)
 		Text(Rows[i].AV, CX + W / 2 - 90 * U, RY, FLinearColor::White, 1.f * U);
 	}
 	const FString HS = FString::Join(H.Scorers, TEXT(", ")), AS = FString::Join(A.Scorers, TEXT(", "));
-	if (!HS.IsEmpty() || !AS.IsEmpty()) Text(HS + TEXT("   |   ") + AS, CX, Y + RowH * (N + 1.6f), FLinearColor(1, 0.85f, 0.3f), 0.85f * U, true);
+	if (!HS.IsEmpty() || !AS.IsEmpty())
+		Text(FString::Printf(TEXT("%s %s     %s %s"), *H.Def.Short, HS.IsEmpty() ? TEXT("-") : *HS, *A.Def.Short, AS.IsEmpty() ? TEXT("-") : *AS), CX, Y + RowH * (N + 1.6f), FLinearColor(1, 0.85f, 0.3f), 0.85f * U, true);
+	// title of the panel
+	Text(Match->State == EFootieState::HalfTime ? TEXT("HALF TIME") : TEXT("FULL TIME"), CX, Y - 56 * U, FLinearColor::White, 2.2f * U, true);
 }

@@ -41,7 +41,21 @@ struct FFootieTeamDef
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Short = TEXT("HOM");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Shirt = FLinearColor(0.6f, 0.02f, 0.03f);
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Shorts = FLinearColor(0.9f, 0.9f, 0.9f);
+	// change kit, used when the shirts clash
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor AwayShirt = FLinearColor(0.02f, 0.02f, 0.02f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor AwayShorts = FLinearColor(0.02f, 0.02f, 0.02f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Formation = TEXT("4-3-3");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Ovr = 80;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<FFootiePlayerData> Players;
+};
+
+// Menu navigation from the controller: one-shot presses.
+struct FFootieMenuInput
+{
+	int32 Up = 0;      // -1 up, +1 down
+	int32 Side = 0;    // -1 left, +1 right
+	bool bConfirm = false, bBack = false;
+	bool Any() const { return Up != 0 || Side != 0 || bConfirm || bBack; }
 };
 
 USTRUCT()

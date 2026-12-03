@@ -49,6 +49,8 @@ public:
 	bool CanAct() const { return !bKicking && !bDiving && Stun <= 0.f; }
 	void StartKick(EFootieKick Kind, float Lead, bool bLeftFoot, TFunction<void()> OnHit);
 	void StartDive(float Side, float Height);
+	// play a one-shot clip (kick, header) in the match's anim slot, starting StartAt seconds in
+	void PlayOneShot(UAnimSequenceBase* Anim, float StartAt, bool bRecord = true);
 	void Tick(float Dt) override;
 	void SetTeamLook(const FLinearColor& Shirt, const FLinearColor& Shorts, const FLinearColor& RingColor);
 	void SetControlled(bool bOn);
