@@ -159,4 +159,19 @@ private:
 	TFunction<void()> Pending; float PendingAt = 0.f;
 	int32 CamMode = 0; FVector CamFocus = FVector::ZeroVector; bool bCamInit = false;
 	int32 LastScorerTeam = 0;
+	UPROPERTY() AFootiePlayer* LastKicker = nullptr;
+	double LastKickTime = -10.0;
+	TMap<AFootiePlayer*, double> BlockUntil;
+	TMap<AFootiePlayer*, FVector2D> ChasePoint;
+	UPROPERTY() TArray<AFootiePlayer*> Celebrators;
+	FVector2D CelebrateSpot = FVector2D::ZeroVector;
+	float AiSpeed() const { return 0.9f + 0.13f * Difficulty; }
+	int32 TeamIndex(const FFootieTeam& T) const { return &T == &Teams[0] ? 0 : 1; }
+	void Teleport(AFootiePlayer* P, const FVector2D& At, float YawRad);
+	void PlaceTeam(FFootieTeam& T, int32 Phase, bool bOwnHalf, bool bKicking);
+	void HalfTime();
+	void FullTime();
+	void SecondHalf();
+	double Now() const;
+	void Celebrate(float Dt);
 };

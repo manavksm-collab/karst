@@ -8,7 +8,7 @@ namespace Footie
 {
 	constexpr float HalfL = 52.5f, HalfW = 34.f;
 	constexpr float GoalHalfW = 3.66f, GoalH = 2.44f, GoalDepth = 2.0f, PostR = 0.06f;
-	constexpr float BoxDepth = 16.5f, BoxHalfW = 20.16f, Spot = 11.f;
+	constexpr float BoxDepth = 16.5f, BoxHalfW = 20.16f, PenSpot = 11.f;
 	constexpr float BallR = 0.11f;
 	constexpr float Gravity = 9.81f, Drag = 0.0135f, Magnus = 0.0034f, Roll = 0.95f, Restitution = 0.56f;
 }
