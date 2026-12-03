@@ -746,7 +746,7 @@ function userControl(p, dt) {
     }
   } else {
     game.gauge = null;
-    if (pressed('lob') && !taking && p.slideT <= 0 && p.recT <= 0) startSlide(p, mx, my);
+    if (pressed('lob') && game.lock === null && p.slideT <= 0 && p.recT <= 0) startSlide(p, mx, my); // no tackling a dead ball
   }
   if (taking) { if (m > .2) p.face = Math.atan2(my, mx); return { vx: 0, vy: 0 }; }
   p.sprinting = IN.sprint && m > .1 && p.stam > .05 && !p.shield;

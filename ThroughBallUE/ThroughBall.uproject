@@ -1,0 +1,13 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.8",
+	"Category": "",
+	"Description": "Through Ball: arcade-sim football. Unreal port of the browser game.",
+	"Modules": [
+		{
+			"Name": "ThroughBall",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}
