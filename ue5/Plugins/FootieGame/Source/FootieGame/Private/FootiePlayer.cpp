@@ -102,8 +102,23 @@ void AFootiePlayer::PlayOneShot(UAnimSequenceBase* Anim, float StartAt, bool bRe
 
 void AFootiePlayer::StartDive(float Side, float Height)
 {
-	bDiving = true; DiveTimer = 1.1f;
-	if (Match) LaunchCharacter(Match->PitchDirToWorld(FVector2D(0, Side)) * 520.f + FVector(0, 0, 220.f + Height * 260.f), true, true);
+	bDiving = true; DiveTimer = 1.35f; DiveHeight = FMath::Clamp(Height, 0.f, 1.f);
+	if (!Match) return;
+	const FVector Lateral = Match->PitchDirToWorld(FVector2D(0, Side));
+	// head leads: roll the top of the body towards the dive side
+	DiveRollSign = FVector::DotProduct(Lateral, GetActorRightVector()) >= 0.f ? -1.f : 1.f;
+	LaunchCharacter(Lateral * (480.f + 120.f * (1.f - DiveHeight)) + FVector(0, 0, 230.f + DiveHeight * 300.f), true, true);
+	if (UAnimSequenceBase* A = Match->DiveAnimation()) PlayOneShot(A, 0.f);
+}
+
+void AFootiePlayer::ApplyBodyRoll()
+{
+	// roll the whole mesh about the capsule centre (the keeper flies sideways), lowering it as it lies flat
+	const float Rad = FMath::DegreesToRadians(DiveRoll * DiveRollSign);
+	const FQuat Roll(FVector::ForwardVector, Rad);
+	USkeletalMeshComponent* M = GetMesh();
+	M->SetRelativeRotation(Roll * FRotator(0, -90.f, 0).Quaternion());
+	M->SetRelativeLocation(Roll.RotateVector(FVector(0, 0, -90.f)) + FVector(0, 0, -62.f * FMath::Abs(FMath::Sin(Rad)) * (GetCharacterMovement()->IsFalling() ? 0.35f : 1.f)));
 }
 
 void AFootiePlayer::Tick(float Dt)
@@ -117,6 +132,15 @@ void AFootiePlayer::Tick(float Dt)
 		if (KickTimer < -0.35f) { bKicking = false; KickFaceYaw.Reset(); }
 	}
 	if (bDiving) { DiveTimer -= Dt; if (DiveTimer <= 0.f) bDiving = false; }
+	// dive body roll: tip over fast, stay down, then get back up
+	const float T = 1.35f - DiveTimer;
+	const float Want = bDiving && T < 1.0f ? FMath::Lerp(84.f, 66.f, DiveHeight) : 0.f;
+	if (Want != 0.f || DiveRoll != 0.f)
+	{
+		DiveRoll = FMath::FInterpConstantTo(DiveRoll, Want, Dt, Want > DiveRoll ? 420.f : 240.f);
+		ApplyBodyRoll();
+	}
+	SkillCool = FMath::Max(0.f, SkillCool - Dt);
 }
 
 void AFootiePlayer::SetTeamLook(const FLinearColor& Shirt, const FLinearColor& Shorts, const FLinearColor& RingColor)

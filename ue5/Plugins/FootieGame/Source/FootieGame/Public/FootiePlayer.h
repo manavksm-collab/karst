@@ -41,6 +41,8 @@ public:
 	TOptional<float> WantFaceYaw;      // pitch-space yaw (radians), else face movement
 	TOptional<float> KickFaceYaw;      // world yaw (deg) to turn into while a kick winds up
 	int32 Yellows = 0;
+	// skill moves: for SkillTimer seconds the player moves along SkillDir at SkillSpeed with the ball glued to the foot
+	float SkillTimer = 0.f, SkillSpeed = 0.f, SkillCool = 0.f; FVector2D SkillDir = FVector2D::ZeroVector; bool bSkillFace = false;
 	float MaxSpeed(bool bWithBall) const;
 	void ApplySteering(float Dt);
 
@@ -50,7 +52,8 @@ public:
 	TFunction<void()> PendingHit;
 	bool CanAct() const { return !bKicking && !bDiving && Stun <= 0.f; }
 	void StartKick(EFootieKick Kind, float Lead, bool bLeftFoot, TFunction<void()> OnHit);
-	void StartDive(float Side, float Height);
+	// Side: +1 / -1 along pitch Y; Height 0 (along the ground) .. 1 (top corner)
+	UFUNCTION(BlueprintCallable, Category = "Footie") void StartDive(float Side, float Height);
 	// play a one-shot clip (kick, header) in the match's anim slot, starting StartAt seconds in
 	void PlayOneShot(UAnimSequenceBase* Anim, float StartAt, bool bRecord = true);
 	void Tick(float Dt) override;
@@ -66,4 +69,6 @@ protected:
 private:
 	UPROPERTY() class UMaterialInstanceDynamic* RingMat = nullptr;
 	bool bControlled = false;
+	float DiveRoll = 0.f, DiveRollSign = 1.f, DiveHeight = 0.f;
+	void ApplyBodyRoll();
 };

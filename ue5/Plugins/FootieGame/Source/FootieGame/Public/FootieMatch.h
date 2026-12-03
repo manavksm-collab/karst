@@ -69,6 +69,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters") TSoftObjectPtr<UAnimSequenceBase> KickThrough;
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters") TSoftObjectPtr<UAnimSequenceBase> KickClear;
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters") TSoftObjectPtr<UAnimSequenceBase> HeaderAnim;
+	// Goalkeeper dive (arms reaching overhead); the body roll and flight come from the code.
+	UPROPERTY(EditAnywhere, Category = "Footie|Characters") TSoftObjectPtr<UAnimSequenceBase> DiveAnim;
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters") FName AnimSlot = TEXT("DefaultSlot");
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters") float KickContactTime = 0.8f;   // seconds into each kick clip
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters") float HeaderContactTime = 1.8f;  // seconds into the header clip (jump apex)
@@ -88,6 +90,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Footie|Audio", meta = (ClampMin = 0, ClampMax = 2)) float Volume = 1.f;
 
 	UPROPERTY(EditAnywhere, Category = "Footie|Pitch") bool bBuildPitch = true;
+	// see-through goal net material (masked mesh pattern); falls back to plain grey panels
+	UPROPERTY(EditAnywhere, Category = "Footie|Pitch") TSoftObjectPtr<UMaterialInterface> NetMaterial;
 	UPROPERTY(EditAnywhere, Category = "Footie|Pitch") bool bSnapToGround = true;   // sit on the landscape under the actor
 	UPROPERTY(EditAnywhere, Category = "Footie|Pitch") float PitchLift = 8.f;      // cm above the highest ground sample
 	UPROPERTY(EditAnywhere, Category = "Footie|Pitch") FLinearColor GrassA = FLinearColor(0.045f, 0.17f, 0.035f);
@@ -98,6 +102,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bFloodlights = true;
 	// Real spotlights in the floodlight heads (for evening / night lighting). Off by day: they bleach the nearby stands.
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bFloodlightLamps = false;
+	// Fictional sponsors on the advertising boards, rotating like LED boards every BoardCycleSeconds.
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bSponsorBoards = true;
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium", meta = (ClampMin = 0)) float BoardCycleSeconds = 9.f;
 	// Spectators placed on the slopes around the pitch (e.g. the sides of a landscape bowl).
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bCrowd = true;
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium", meta = (ClampMin = 0.8, ClampMax = 6)) float CrowdSpacing = 1.5f; // meters between seats
@@ -155,9 +162,14 @@ public:
 	FVector PitchToWorldPos(const FVector& P) const { return PitchToWorld.TransformPosition(P * 100.f); }
 	AFootiePlayer* BallHolder() const;
 	UAnimSequenceBase* KickAnimFor(EFootieKick Kind) const;
+	UAnimSequenceBase* DiveAnimation() const { return DiveAnim.IsNull() ? nullptr : DiveAnim.LoadSynchronous(); }
+	// skill move caption over the player who did it
+	FString SkillText; float SkillTextTime = 0.f; UPROPERTY() AFootiePlayer* SkillBy = nullptr;
 	void CycleCamera() { CamMode = (CamMode + 1) % 3; }
 	// a player started a one-shot animation (kick, header): recorded for replays
 	void NoteAnim(AFootiePlayer* P, UAnimSequenceBase* Anim, float StartAt);
+	// testing / Blueprint hook: give the ball to the player the human controls
+	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugGiveBallToControlled();
 
 protected:
 	void BeginPlay() override;
@@ -173,6 +185,8 @@ private:
 	void SpawnTeams();
 	void DestroyTeams();
 	void StartMatch();
+	void BuildGoal(int32 S);
+	AActor* SpawnTube(const FVector& A, const FVector& B, float Radius, const FLinearColor& Color);
 	AActor* SpawnBox(const FVector& PitchCenter, const FVector& SizeM, const FLinearColor& Color, float YawDeg = 0.f, bool bCylinder = false, float PitchDeg = 0.f);
 	void UpdateCamera(float Dt);
 	void UpdateCrowd(float Dt);
@@ -213,6 +227,18 @@ private:
 	// Severity: 1 clumsy, 2 reckless (likely yellow), 3 dangerous (may be red)
 	void Foul(AFootiePlayer* D, AFootiePlayer* Victim, int32 Severity = 1);
 	void SendOff(AFootiePlayer* P);
+	// skill moves
+	bool DragBack(AFootiePlayer* P);
+	bool Feint(AFootiePlayer* P, float Side);
+	bool KnockOn(AFootiePlayer* P);
+	bool FakeShot(AFootiePlayer* P);
+	void Skill(AFootiePlayer* P, const TCHAR* Name, const FVector2D& Dir, float Speed, float Secs, bool bFace);
+	void StepSkills(float Dt);
+	// sponsor boards
+	struct FBoard { TWeakObjectPtr<class UMaterialInstanceDynamic> Mat; TWeakObjectPtr<class UTextRenderComponent> Text; int32 Slot = 0; };
+	TArray<FBoard> Boards; float BoardTime = 0.f; int32 BoardShift = 0;
+	void SetBoard(FBoard& B, int32 Sponsor);
+	void UpdateBoards(float Dt);
 	// advantage: play on after a foul while the fouled side keeps the ball
 	int32 AdvantageTeam = -1; double AdvantageUntil = 0; FVector2D AdvantageSpot = FVector2D::ZeroVector;
 	// restarts: players run to their spots instead of teleporting

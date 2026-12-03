@@ -117,6 +117,25 @@ void AFootiePlayerController::PlayerTick(float Dt)
 	In.bSwitchPressed = Pressed({ EKeys::Q, EKeys::Gamepad_LeftShoulder });
 	In.bShootPressed = Pressed({ EKeys::K, EKeys::Gamepad_FaceButton_Right });
 
+	// skill moves: R drag-back, F body feint, G fake shot, double-tap Shift knock-on;
+	// right stick flicks: back = drag-back, left / right = feint, forward = knock-on; L3 = fake shot
+	In.bDragBack = Pressed({ EKeys::R });
+	In.bFeint = Pressed({ EKeys::F });
+	In.bFakeShot = Pressed({ EKeys::G, EKeys::Gamepad_LeftThumbstick });
+	if (Pressed({ EKeys::LeftShift, EKeys::RightShift }))
+	{
+		const double T = GetWorld()->GetRealTimeSeconds();
+		if (T - LastSprintTap < 0.3) { In.bKnockOn = true; LastSprintTap = -10.0; } else LastSprintTap = T;
+	}
+	const float RX = GetInputAnalogKeyState(EKeys::Gamepad_RightX), RY = GetInputAnalogKeyState(EKeys::Gamepad_RightY);
+	if (FMath::Max(FMath::Abs(RX), FMath::Abs(RY)) < 0.35f) bStickFlickArmed = true;
+	else if (bStickFlickArmed && FMath::Max(FMath::Abs(RX), FMath::Abs(RY)) > 0.8f)
+	{
+		bStickFlickArmed = false;
+		if (FMath::Abs(RY) >= FMath::Abs(RX)) { if (RY < 0) In.bDragBack = true; else In.bKnockOn = true; }
+		else { In.bFeint = true; In.FeintSide = RX < 0 ? 1.f : -1.f; }
+	}
+
 	// hold-to-charge pass, shoot and lob, fire on release
 	const bool bPass = Down({ EKeys::J, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom });
 	const bool bShoot = Down({ EKeys::K, EKeys::Gamepad_FaceButton_Right });
@@ -127,13 +146,18 @@ void AFootiePlayerController::PlayerTick(float Dt)
 	In.PassPower = FMath::Clamp((PassHold - 0.12f) / 0.6f, 0.f, 1.f); // a tap stays 0 = assisted pass
 	In.ShootPower = FMath::Clamp(ShootHold / 0.9f, 0.f, 1.f);
 	In.LobPower = FMath::Clamp(LobHold / 0.9f, 0.f, 1.f);
-	if (bPassHeld && !bPass) { In.bPassReleased = true; PassHold = 0; }
-	if (bShootHeld && !bShoot)
+	// a tap can go down and up inside one frame: count a fresh press that is already released as a tap
+	const bool bPassTap = !bPassHeld && !bPass && Pressed({ EKeys::J, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom });
+	const bool bShootTap = !bShootHeld && !bShoot && Pressed({ EKeys::K, EKeys::Gamepad_FaceButton_Right });
+	const bool bLobTap = !bLobHeld && !bLob && Pressed({ EKeys::I, EKeys::Gamepad_FaceButton_Left });
+	if ((bPassHeld && !bPass) || bPassTap) { In.bPassReleased = true; PassHold = 0; }
+	if (bShootTap) { In.bShootReleased = true; In.ShootPower = 0.25f; ShootHold = 0; if (bLob) { In.bChip = true; bSkipLobRelease = true; } }
+	else if (bShootHeld && !bShoot)
 	{
 		In.bShootReleased = true; ShootHold = 0;
 		if (bLob) { In.bChip = true; bSkipLobRelease = true; } // lob held + shoot = chip
 	}
-	if (bLobHeld && !bLob) { if (!bSkipLobRelease) In.bLobReleased = true; bSkipLobRelease = false; LobHold = 0; }
+	if ((bLobHeld && !bLob) || bLobTap) { if (!bSkipLobRelease) In.bLobReleased = true; bSkipLobRelease = false; LobHold = 0; }
 	In.Charging = bShoot ? In.ShootPower : bLob ? In.LobPower : bPass ? In.PassPower : 0.f;
 	bShootHeld = bShoot; bLobHeld = bLob; bPassHeld = bPass;
 	M->SetInput(In);

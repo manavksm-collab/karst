@@ -87,6 +87,13 @@ void AFootieHUD::DrawHUD()
 			if (P) Dot(P->Pos.X, P->Pos.Y, P == Match->Controlled ? FLinearColor(1, 0.85f, 0.1f) : Match->Teams[t].Def.Shirt, (P == Match->Controlled ? 9 : 7) * U);
 	Dot(Match->Ball->Pos.X, Match->Ball->Pos.Y, FLinearColor::White, 6 * U);
 
+	// skill move caption over the player
+	if (Match->SkillTextTime > 0 && Match->SkillBy && !Match->IsReplaying())
+	{
+		const FVector P = Project(Match->SkillBy->GetActorLocation() + FVector(0, 0, 150));
+		if (P.Z > 0) Text(Match->SkillText, P.X, P.Y - 60 * U, FLinearColor(0.45f, 0.95f, 1.f, FMath::Clamp(Match->SkillTextTime * 2.f, 0.f, 1.f)), 1.0f * U, true);
+	}
+
 	// goal scorer lower third
 	if (Match->LowerTime > 0 && !Match->IsReplaying())
 	{
@@ -116,7 +123,7 @@ void AFootieHUD::DrawHUD()
 			DrawRect(FLinearColor(0, 0, 0, 0.6f), 0, 0, SW, SH);
 			Text(TEXT("PAUSED"), SW / 2, SH * 0.2f, FLinearColor::White, 3 * U, true);
 			Options({ TEXT("Resume"), TEXT("Restart match"), TEXT("Quit to menu") }, PC->PauseRow, SW / 2, SH * 0.33f);
-			Controls(SW / 2, SH * 0.62f, U);
+			Controls(SW / 2, SH * 0.6f, U);
 		}
 }
 
@@ -126,6 +133,8 @@ void AFootieHUD::Controls(float CX, float Y, float U)
 	Text(TEXT("Move WASD / left stick    Sprint Shift / RT    Pass J, Space / A (tap = to feet, hold = driven)    Shoot K (hold) / B"), CX, Y, C, 0.95f * U, true);
 	Text(TEXT("Through ball L / Y    Lob or cross I (hold) / X    Chip: hold I, tap K    Finesse E + K / RB + B    Jockey E / LT"), CX, Y + 32 * U, C, 0.95f * U, true);
 	Text(TEXT("Switch player Q / LB    Defending: J / A stand tackle, K / B slide tackle, L / Y call press    Camera C / Back    Pause P, Esc / Start"), CX, Y + 64 * U, C, 0.95f * U, true);
+	Text(TEXT("Skills: R drag-back, F body feint, double-tap Shift knock-on, G fake shot (pad: flick right stick back / sideways / forward, L3 fake shot)"), CX, Y + 96 * U, C, 0.95f * U, true);
+	Text(TEXT("Xbox / PlayStation pads: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2, Back / Start = Share / Options"), CX, Y + 128 * U, FLinearColor(0.65f, 0.85f, 1.f), 0.95f * U, true);
 }
 
 void AFootieHUD::Options(const TArray<FString>& Items, int32 Selected, float CX, float Y)
@@ -173,7 +182,7 @@ void AFootieHUD::Menu()
 		Y += RH + 8 * U;
 	}
 	Text(TEXT("Up / Down to choose, Left / Right to change, Enter / Space / A to confirm"), SW / 2, Y + 20 * U, FLinearColor(0.8f, 0.85f, 0.9f), 1.f * U, true);
-	Controls(SW / 2, SH - 140 * U, U);
+	Controls(SW / 2, SH - 190 * U, U);
 }
 
 void AFootieHUD::Stats(float CX, float Y)

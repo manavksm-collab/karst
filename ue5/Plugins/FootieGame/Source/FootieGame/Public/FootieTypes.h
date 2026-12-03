@@ -8,6 +8,9 @@ namespace Footie
 {
 	constexpr float HalfL = 52.5f, HalfW = 34.f;
 	constexpr float GoalHalfW = 3.66f, GoalH = 2.44f, GoalDepth = 2.0f, PostR = 0.06f;
+	// net profile: a flat roof RoofDepth deep, then the back net slopes to the ground GoalDepth behind the line
+	constexpr float RoofDepth = 1.0f;
+	inline float NetBackAt(float Z) { return GoalDepth - FMath::Clamp(Z / GoalH, 0.f, 1.f) * (GoalDepth - RoofDepth); }
 	constexpr float BoxDepth = 16.5f, BoxHalfW = 20.16f, PenSpot = 11.f;
 	constexpr float BallR = 0.11f;
 	constexpr float Gravity = 9.81f, Drag = 0.0135f, Magnus = 0.0034f, Roll = 0.95f, Restitution = 0.56f;
@@ -68,5 +71,8 @@ struct FFootieInput
 	bool bShootReleased = false, bLobReleased = false;
 	bool bPassReleased = false;   // pass fires on release: tap = assisted, hold = more power / longer
 	bool bChip = false;           // shoot released while the lob button is held
+	// skill moves (one-shot): drag-back, body feint (side from the move input), knock-on, fake shot
+	bool bDragBack = false, bFeint = false, bKnockOn = false, bFakeShot = false;
+	float FeintSide = 0.f;        // +1 left, -1 right (right-stick flick); 0 = take it from the move input
 	float ShootPower = 0.f, LobPower = 0.f, PassPower = 0.f, Charging = 0.f;
 };

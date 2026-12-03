@@ -29,4 +29,5 @@ private:
 	FFootieMenuInput ReadMenu(float Dt);
 	void SetPaused(bool bOn);
 	float NavCool = 0.f;
+	double LastSprintTap = -10.0; bool bStickFlickArmed = true;
 };

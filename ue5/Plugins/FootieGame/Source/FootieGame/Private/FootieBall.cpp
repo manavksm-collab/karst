@@ -92,7 +92,7 @@ void AFootieBall::Integrate(FVector& P, FVector& V, FVector& W, float Dt, AFooti
 		if (InX && InY && InZ)
 		{
 			if (Ev && Ev->InGoal == 0 && S * Prev.X <= HalfL + 0.02f) Ev->InGoal = S;
-			const float Back = HalfL + GoalDepth - BallR;
+			const float Back = HalfL + NetBackAt(P.Z) - BallR; // sloping back net
 			if (S * P.X > Back) { P.X = S * Back; V.X *= -0.12f; V.Z *= 0.5f; V.Y *= 0.5f; if (Ev) Ev->bHitNet = true; }
 			if (FMath::Abs(P.Y) > GoalHalfW - BallR) { P.Y = FMath::Sign(P.Y) * (GoalHalfW - BallR); V.Y *= -0.15f; V.X *= 0.6f; }
 			if (P.Z > GoalH - BallR) { P.Z = GoalH - BallR; V.Z *= -0.1f; }

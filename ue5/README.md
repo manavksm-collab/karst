@@ -6,7 +6,11 @@ Status: builds and plays in UE 5.8 (tested with the Third Person mannequins, the
 
 What's in a match: a setup screen (six fictional clubs in 4-4-2, 4-3-3 or 4-2-3-1, difficulty, length, play or watch CPU vs CPU), the full ruleset, slow-motion goal replays, half-time and full-time stats with rematch, a pause menu, generated stadium sound (crowd that swells with the play, whistles, kicks, net, woodwork, roar, "ooh", boos), and a dressed ground: nets, corner flags, advertising boards, floodlight towers and a crowd of instanced character models (Nanite, thousands of fans in their club colours) seated on the slopes around the pitch, cheering in waves round the ground when it gets loud.
 
-Play: hold-to-charge passing (tap for an assisted pass to feet, hold for a driven one), standing and sliding tackles, chips, finesse shots, through balls, crosses, jockeying and calling a press. The referee books reckless challenges and sends players off (a second yellow, or a dangerous lunge or professional foul), and plays advantage when the fouled side keeps the ball. At throw-ins, corners, free kicks, goal kicks and penalties the players run to their positions; the taker steps up to the ball before the restart is taken.
+Goals have round posts and crossbar, thin stanchions and a see-through mesh net with a sloping back (the ball physics follows the same net shape). Keepers dive at full stretch. The advertising boards carry invented sponsors and rotate like LED boards.
+
+Play: hold-to-charge passing (tap for an assisted pass to feet, hold for a driven one), standing and sliding tackles, chips, finesse shots, through balls, crosses, jockeying and calling a press. The referee books reckless challenges and sends players off (a second yellow, or a dangerous lunge or professional foul), and plays advantage when the fouled side keeps the ball. At throw-ins, corners, free kicks, goal kicks and penalties the players run to their positions; the taker steps up to the ball before the restart is taken. Skill moves: drag-back, body feint (wrong-foots defenders in front), knock-on and fake shot; the AI uses them too, more often with better dribblers.
+
+Controllers: any Xbox pad (XInput) and PlayStation DualShock 4 / DualSense / DualSense Edge pads (through Unreal's GameInput plugin) work, and every connected pad controls the player, whichever slot it lands in.
 
 | Path | What it is |
 |---|---|
@@ -15,6 +19,9 @@ Play: hold-to-charge passing (tap for an assisted pass to feet, hold for a drive
 | `Tools/bvh_to_fbx.py` | The Blender (bpy) script that produced `Mocap/`. |
 | `Tools/make_sounds.py` | Synthesizes the stadium sounds as WAV files (standard-library Python, no recordings). |
 | `Tools/fix_retargeted_pelvis.py` | Editor Python script that repairs the pelvis track of the retargeted clips (see below). |
+| `Tools/make_gk_dive.py` | Editor Python script: authors `A_GK_Dive` (arms overhead) from the mannequin idle. |
+| `Tools/make_net_material.py` | Editor Python script: makes `M_Net`, the masked, two-sided goal-net material. |
+| `Config/FootieControllers.ini` | Append to your project's `Config/DefaultInput.ini` for PlayStation pads and single-player pad routing. |
 | `Tools/bake_crowd.py` | Editor Python script: bakes posed mannequins into the crowd meshes and makes the crowd materials. |
 | `Plugins/FootieGame/Source/FootieGameEditor` | Editor module with `FootieCrowdBaker.BakePosedMesh` (skeletal mesh + animation frame -> Nanite static mesh). |
 
@@ -25,8 +32,9 @@ Play: hold-to-charge passing (tap for an assisted pass to feet, hold for a drive
 4. **Pitch.** Place a `FootieMatch` actor (Place Actors panel, search "Footie") on the floor of the bowl. On Play it traces the ground and builds a 105 × 68 m pitch with lines and goals at the highest ground point under it. It then spawns 22 players and a broadcast camera. If you skip this step, the game mode spawns the match at the first PlayerStart.
 5. **Sounds.** Run `python Tools/make_sounds.py <FOOTie>/Audio` and import the WAVs into `/Game/Footie/Audio` (tick Looping on `S_Crowd`). The match actor loads them from there by default; the game is silent without them.
 6. **Crowd.** With the Third Person content and the retargeted mocap in place, run `Tools/bake_crowd.py` in the editor (Tools, Execute Python Script). It writes `/Game/Footie/Crowd` (four idle poses, a cheer pose, two materials), which the match actor uses by default. Without it the crowd is drawn as simple blocks.
-7. **Defaults.** Optional: in Project Settings, Maps & Modes, set the Editor Startup Map and Game Default Map to the stadium level and the Default GameMode to `FootieGameMode`. For packaged builds, add `/Game/Mocap/Mannequin` and `/Game/Footie/Audio` to "Additional Asset Directories to Cook", because the match actor finds those assets by path.
-8. **Play.** Press Play. The setup screen comes up first (skipped when the actor's `bAutoplay` is set, or turn off `bShowMenu`).
+7. **Dive, nets, controllers.** Run `Tools/make_gk_dive.py` and `Tools/make_net_material.py` in the editor. Enable the GameInput and GameInputWindows plugins (Edit, Plugins) and append `Config/FootieControllers.ini` to `Config/DefaultInput.ini`. The plugin itself enables ProceduralMeshComponent for the nets.
+8. **Defaults.** Optional: in Project Settings, Maps & Modes, set the Editor Startup Map and Game Default Map to the stadium level and the Default GameMode to `FootieGameMode`. For packaged builds, add `/Game/Mocap/Mannequin` and `/Game/Footie/Audio` to "Additional Asset Directories to Cook", because the match actor finds those assets by path.
+9. **Play.** Press Play. The setup screen comes up first (skipped when the actor's `bAutoplay` is set, or turn off `bShowMenu`).
 
 | Keyboard | Gamepad | Action |
 |---|---|---|
@@ -37,6 +45,12 @@ Play: hold-to-charge passing (tap for an assisted pass to feet, hold for a drive
 | L | Y | Through ball. Defending: hold to call a teammate to press |
 | I (hold) | X | Lob or cross |
 | hold I, tap K | hold X, tap B | Chip shot |
+| R | flick right stick back | Drag-back |
+| F (+ direction) | flick right stick left / right | Body feint |
+| double-tap Shift | flick right stick forward | Knock-on (push the ball ahead and sprint) |
+| G | L3 | Fake shot |
+
+PlayStation pads use the same layout: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2, Back / Start = Share (or Create) / Options.
 | E + K | RB + B | Finesse shot |
 | E | LT | Jockey |
 | Q | LB | Switch player |
