@@ -1,0 +1,12 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "0.1",
+  "FriendlyName": "Footie Game",
+  "Description": "11-a-side football: match engine, ball physics, team AI, broadcast camera and HUD for Unreal Engine 5.",
+  "Category": "Gameplay",
+  "CreatedBy": "Touchline 26",
+  "CanContainContent": true,
+  "Installed": false,
+  "Modules": [ { "Name": "FootieGame", "Type": "Runtime", "LoadingPhase": "Default" } ]
+}

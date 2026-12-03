@@ -1,0 +1,142 @@
+#include "FootiePlayer.h"
+#include "FootieMatch.h"
+#include "AIController.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimSequenceBase.h"
+
+AFootiePlayer::AFootiePlayer()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+	AIControllerClass = AAIController::StaticClass();
+	GetCapsuleComponent()->InitCapsuleSize(34.f, 90.f);
+	bUseControllerRotationYaw = false;
+	UCharacterMovementComponent* M = GetCharacterMovement();
+	M->bOrientRotationToMovement = true;
+	M->RotationRate = FRotator(0, 720, 0);
+	M->MaxAcceleration = 1300.f;
+	M->BrakingDecelerationWalking = 1400.f;
+	M->GroundFriction = 6.f;
+	M->bRunPhysicsWithNoController = true;
+	M->bUseRVOAvoidance = true;
+	M->AvoidanceConsiderationRadius = 120.f;
+	GetMesh()->SetRelativeLocation(FVector(0, 0, -90.f));
+	GetMesh()->SetRelativeRotation(FRotator(0, -90.f, 0)); // UE5 mannequin faces +Y
+	TeamRing = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TeamRing"));
+	TeamRing->SetupAttachment(RootComponent);
+	TeamRing->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	TeamRing->SetCastShadow(false);
+	TeamRing->SetRelativeLocation(FVector(0, 0, -88.f));
+	TeamRing->SetRelativeScale3D(FVector(0.75f, 0.75f, 0.01f));
+	if (UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"))) TeamRing->SetStaticMesh(Cyl);
+}
+
+void AFootiePlayer::BeginPlay() { Super::BeginPlay(); }
+
+FVector2D AFootiePlayer::Forward() const
+{
+	return Match ? Match->WorldDirToPitch(GetActorForwardVector()) : FVector2D(1, 0);
+}
+
+float AFootiePlayer::MaxSpeed(bool bWithBall) const
+{
+	const float Pace = 0.84f + Data.Pace / 100.f * 0.22f, St = 0.82f + 0.18f * Stamina;
+	float S = bSprinting ? 8.3f * Pace : 5.6f + Pace * 0.3f;
+	if (bWithBall) S *= bSprinting ? 0.9f + Data.Dribbling / 1000.f : 0.95f;
+	if (IsGK() && !bSprinting) S *= 0.9f;
+	return S * St;
+}
+
+void AFootiePlayer::ApplySteering(float Dt)
+{
+	UCharacterMovementComponent* M = GetCharacterMovement();
+	M->MaxWalkSpeed = FMath::Max(100.f, MaxSpeed(Match && Match->BallHolder() == this) * 100.f);
+	FVector2D Want = WantVel;
+	if (bKicking || bDiving) Want *= 0.2f;
+	if (Stun > 0) Want *= 0.45f;
+	const float WS = Want.Size();
+	if (WS > 0.05f && Match)
+	{
+		const FVector Dir = Match->PitchDirToWorld(Want / WS);
+		AddMovementInput(Dir, FMath::Clamp(WS / (M->MaxWalkSpeed / 100.f), 0.f, 1.f));
+	}
+	// explicit facing (jockeying, receiving, keeper) overrides "face movement"
+	M->bOrientRotationToMovement = !WantFaceYaw.IsSet() && !bKicking;
+	if ((WantFaceYaw.IsSet() || bKicking) && Match)
+	{
+		const float TargetYaw = WantFaceYaw.IsSet() ? Match->PitchYawToWorldYaw(WantFaceYaw.GetValue()) : GetActorRotation().Yaw;
+		const FRotator R = FMath::RInterpConstantTo(GetActorRotation(), FRotator(0, TargetYaw, 0), Dt, 540.f);
+		SetActorRotation(R);
+	}
+	bSprinting = bSprinting && Stamina > 0.05f;
+	if (bSprinting && Speed() > 6.f) Stamina = FMath::Max(0.f, Stamina - Dt * 0.028f);
+	else Stamina = FMath::Min(1.f, Stamina + Dt * (Speed() < 3.f ? 0.03f : 0.012f));
+}
+
+void AFootiePlayer::StartKick(EFootieKick Kind, float Lead, bool bLeftFoot, TFunction<void()> OnHit)
+{
+	bKicking = true; KickTimer = Lead; PendingHit = MoveTemp(OnHit);
+	if (!Match) return;
+	if (UAnimSequenceBase* Anim = Match->KickAnimFor(Kind))
+	{
+		if (UAnimInstance* AI = GetMesh()->GetAnimInstance())
+		{
+			// start the clip so its contact frame lines up with the hit
+			const float Contact = Match->KickContactTime;
+			AI->PlaySlotAnimationAsDynamicMontage(Anim, Match->AnimSlot, 0.08f, 0.25f, 1.f, 1, -1.f, FMath::Max(0.f, Contact - Lead));
+		}
+	}
+	(void)bLeftFoot; // mirroring needs a mirror table on the retargeted skeleton; right-foot clips are used for both
+}
+
+void AFootiePlayer::StartDive(float Side, float Height)
+{
+	bDiving = true; DiveTimer = 1.1f;
+	if (Match) LaunchCharacter(Match->PitchDirToWorld(FVector2D(0, Side)) * 520.f + FVector(0, 0, 220.f + Height * 260.f), true, true);
+}
+
+void AFootiePlayer::Tick(float Dt)
+{
+	Super::Tick(Dt);
+	Cooldown = FMath::Max(0.f, Cooldown - Dt); Stun = FMath::Max(0.f, Stun - Dt);
+	if (bKicking)
+	{
+		KickTimer -= Dt;
+		if (KickTimer <= 0.f && PendingHit) { auto Fn = MoveTemp(PendingHit); PendingHit = nullptr; Fn(); }
+		if (KickTimer < -0.35f) bKicking = false;
+	}
+	if (bDiving) { DiveTimer -= Dt; if (DiveTimer <= 0.f) bDiving = false; }
+}
+
+void AFootiePlayer::SetTeamLook(const FLinearColor& Shirt, const FLinearColor& Shorts, const FLinearColor& RingColor)
+{
+	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+	{
+		RingMat = UMaterialInstanceDynamic::Create(Base, this);
+		RingMat->SetVectorParameterValue(TEXT("Color"), RingColor);
+		TeamRing->SetMaterial(0, RingMat);
+	}
+	// Tint the character's materials where they expose a colour parameter
+	// (the UE5 mannequin, most MetaHuman outfits and Marketplace kits do; names vary).
+	USkeletalMeshComponent* SK = GetMesh();
+	for (int32 i = 0; i < SK->GetNumMaterials(); ++i)
+	{
+		UMaterialInstanceDynamic* MID = SK->CreateAndSetMaterialInstanceDynamic(i);
+		if (!MID) continue;
+		const FLinearColor C = (i == 0) ? Shirt : Shorts;
+		for (const TCHAR* Param : { TEXT("Tint"), TEXT("Paint Tint"), TEXT("BaseColor"), TEXT("Base Color"), TEXT("Color"), TEXT("ShirtColor") })
+			MID->SetVectorParameterValue(Param, C);
+	}
+}
+
+void AFootiePlayer::SetControlled(bool bOn)
+{
+	bControlled = bOn;
+	TeamRing->SetRelativeScale3D(bOn ? FVector(1.1f, 1.1f, 0.012f) : FVector(0.75f, 0.75f, 0.01f));
+}
