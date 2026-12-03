@@ -625,7 +625,7 @@ void AFootieMatch::CarrierThink(AFootiePlayer* P, float Dt)
 	FVector2D Dir = ToG.GetSafeNormal();
 	AFootiePlayer* Near = nullptr; float ND = 99;
 	for (AFootiePlayer* O : Opp.Players) { const float D = FVector2D::Distance(O->Pos, P->Pos); if (D < ND) { ND = D; Near = O; } }
-	if (Near && ND < 6) { const FVector2D Away = (P->Pos - Near->Pos).GetSafeNormal(); if (FVector2D::DotProduct(Away, Dir) < 0.2f) Dir = (Dir + Away * 0.9f * (6 - ND) / 6).GetSafeNormal(); }
+	if (Near && ND < 6) { const FVector2D AwayDir = (P->Pos - Near->Pos).GetSafeNormal(); if (FVector2D::DotProduct(AwayDir, Dir) < 0.2f) Dir = (Dir + AwayDir * 0.9f * (6 - ND) / 6).GetSafeNormal(); }
 	if (FMath::Abs(P->Pos.Y) > HalfW - 4) Dir.Y -= FMath::Sign(P->Pos.Y) * 0.8f;
 	Dir.Normalize();
 	P->bSprinting = ND > 5 && P->Stamina > 0.25f && Prog(T, P->Pos.X) < 0.88f;
