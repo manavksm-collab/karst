@@ -22,8 +22,8 @@ protected:
 	void BeginPlay() override;
 private:
 	UPROPERTY() AFootieMatch* Match = nullptr;
-	float ShootHold = 0.f, LobHold = 0.f;
-	bool bShootHeld = false, bLobHeld = false;
+	float ShootHold = 0.f, LobHold = 0.f, PassHold = 0.f;
+	bool bShootHeld = false, bLobHeld = false, bPassHeld = false, bSkipLobRelease = false;
 	bool Down(std::initializer_list<FKey> Keys) const;
 	bool Pressed(std::initializer_list<FKey> Keys) const;
 	FFootieMenuInput ReadMenu(float Dt);

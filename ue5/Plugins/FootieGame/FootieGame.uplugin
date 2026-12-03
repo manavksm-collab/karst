@@ -8,5 +8,16 @@
   "CreatedBy": "Touchline 26",
   "CanContainContent": true,
   "Installed": false,
-  "Modules": [ { "Name": "FootieGame", "Type": "Runtime", "LoadingPhase": "Default" } ]
+  "Modules": [
+    {
+      "Name": "FootieGame",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    },
+    {
+      "Name": "FootieGameEditor",
+      "Type": "Editor",
+      "LoadingPhase": "PostEngineInit"
+    }
+  ]
 }

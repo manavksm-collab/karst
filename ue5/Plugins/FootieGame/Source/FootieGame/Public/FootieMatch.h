@@ -12,6 +12,8 @@ class USkeletalMesh;
 class USoundBase;
 class UAudioComponent;
 class UInstancedStaticMeshComponent;
+class UStaticMesh;
+class UMaterialInterface;
 
 UENUM()
 enum class EFootieState : uint8 { Menu, Restart, Play, Stopped, Goal, Replay, HalfTime, FullTime };
@@ -26,7 +28,7 @@ struct FFootieTeam
 	UPROPERTY() TArray<AFootiePlayer*> Players;
 	int32 Dir = 1;          // +1 attacks +X
 	int32 Score = 0;
-	int32 Shots = 0, OnTarget = 0, Passes = 0, PassesOk = 0, Fouls = 0, Corners = 0, Offsides = 0;
+	int32 Shots = 0, OnTarget = 0, Passes = 0, PassesOk = 0, Fouls = 0, Corners = 0, Offsides = 0, Yellows = 0, Reds = 0;
 	float Possession = 0.f;
 	TArray<FString> Scorers;
 	bool bCallPress = false;
@@ -94,6 +96,8 @@ public:
 	// Corner flags, full nets, advertising boards and floodlight towers.
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bDressStadium = true;
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bFloodlights = true;
+	// Real spotlights in the floodlight heads (for evening / night lighting). Off by day: they bleach the nearby stands.
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bFloodlightLamps = false;
 	// Spectators placed on the slopes around the pitch (e.g. the sides of a landscape bowl).
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bCrowd = true;
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium", meta = (ClampMin = 0.8, ClampMax = 6)) float CrowdSpacing = 1.5f; // meters between seats
@@ -101,6 +105,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") float CrowdMinHeight = 1.2f;  // m above the pitch
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") float CrowdMaxHeight = 26.f;
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") float CrowdRadius = 170.f;    // search radius from the centre spot, m
+	// Spectator models: posed character meshes (baked from the mannequin by FootieCrowdBaker), instanced.
+	// Idle variants are mixed; the cheer pose replaces them in waves when the crowd gets excited.
+	// Their first material slot takes the shirt colour, the others a second colour, through
+	// per-instance custom data 0-2 and 3-5. Without them the crowd falls back to blocks.
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") TArray<TSoftObjectPtr<UStaticMesh>> CrowdIdleMeshes;
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") TSoftObjectPtr<UStaticMesh> CrowdCheerMesh;
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") TSoftObjectPtr<UMaterialInterface> CrowdShirtMaterial;
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") TSoftObjectPtr<UMaterialInterface> CrowdSecondMaterial;
 
 	// Slow-motion replay of every goal.
 	UPROPERTY(EditAnywhere, Category = "Footie|Replay") bool bGoalReplays = true;
@@ -114,10 +126,11 @@ public:
 	UPROPERTY() AFootiePlayer* Controlled = nullptr;
 	EFootieState State = EFootieState::Restart;
 	float Clock = 0.f, Added = 2.f; int32 Half = 1;
-	FString Banner; float BannerTime = 0.f;
+	FString Banner; float BannerTime = 0.f; FLinearColor BannerTint = FLinearColor(0.02f, 0.03f, 0.06f);
 	FString Lower; float LowerTime = 0.f;   // lower-third caption (goal scorer)
 	float Charging = 0.f;
-	float Excite = 0.3f;                    // crowd excitement 0..1
+	// crowd excitement 0..1 (drives crowd sound, cheering waves and bounce)
+	UPROPERTY(Transient, BlueprintReadWrite, Category = "Footie|Runtime") float Excite = 0.3f;
 	int32 UserTeam = 0;
 	FTransform PitchToWorld;
 
@@ -191,11 +204,22 @@ private:
 	void SetControlled(AFootiePlayer* P);
 
 	// actions
-	bool Pass(AFootiePlayer* P, AFootiePlayer* To, EFootieKick Kind, TOptional<FVector2D> At = {});
+	bool Pass(AFootiePlayer* P, AFootiePlayer* To, EFootieKick Kind, TOptional<FVector2D> At = {}, float Power = -1.f);
 	bool Shoot(AFootiePlayer* P, float AimY, float AimZ, float Power, bool bFinesse);
 	void ThrowBall(AFootiePlayer* P, AFootiePlayer* To, bool bFromHands);
 	void StandingTackle(AFootiePlayer* D);
-	void Foul(AFootiePlayer* D, AFootiePlayer* Victim);
+	void SlideTackle(AFootiePlayer* D);
+	bool Chip(AFootiePlayer* P, float AimY, float Power);
+	// Severity: 1 clumsy, 2 reckless (likely yellow), 3 dangerous (may be red)
+	void Foul(AFootiePlayer* D, AFootiePlayer* Victim, int32 Severity = 1);
+	void SendOff(AFootiePlayer* P);
+	// advantage: play on after a foul while the fouled side keeps the ball
+	int32 AdvantageTeam = -1; double AdvantageUntil = 0; FVector2D AdvantageSpot = FVector2D::ZeroVector;
+	// restarts: players run to their spots instead of teleporting
+	TMap<AFootiePlayer*, FVector2D> RestartTarget;
+	TMap<AFootiePlayer*, float> RestartFace;
+	void MoveTo(AFootiePlayer* P, const FVector2D& At, float YawRad) { RestartTarget.Add(P, At); RestartFace.Add(P, YawRad); }
+	bool TakerReady() const;
 
 	// audio
 	void Sfx(const TSoftObjectPtr<USoundBase>& S, float Vol = 1.f, float Pitch = 1.f);
@@ -220,6 +244,9 @@ private:
 	// crowd
 	UPROPERTY() TArray<UInstancedStaticMeshComponent*> CrowdParts;
 	TArray<float> CrowdPhase;
+	TArray<int32> CrowdSector;   // per part: stand sector (character crowd), -1 for blocks
+	TArray<bool> CrowdIsCheer;   // per part: cheer pose set (hidden below ground until excited)
+	bool bCharacterCrowd = false;
 	float CrowdTime = 0.f;
 
 	// helpers
@@ -234,9 +261,9 @@ private:
 	float Pressure(AFootiePlayer* P) const;
 	float InterceptTime(AFootiePlayer* P, FVector2D& OutPoint, float MaxH = 1.7f) const;
 	void Steer(AFootiePlayer* P, const FVector2D& Target, bool bSprint, TOptional<float> Face = {});
-	AFootiePlayer* PickTarget(AFootiePlayer* P, const FVector2D& Dir, float MaxD) const;
+	AFootiePlayer* PickTarget(AFootiePlayer* P, const FVector2D& Dir, float MaxD, float PrefDist = -1.f) const;
 	bool InOwnBox(const FFootieTeam& T, const FVector2D& At) const;
-	void Flash(const FString& Text, float Secs = 2.f) { Banner = Text; BannerTime = Secs; }
+	void Flash(const FString& Text, float Secs = 2.f, FLinearColor Tint = FLinearColor(0.02f, 0.03f, 0.06f)) { Banner = Text; BannerTime = Secs; BannerTint = Tint; }
 	TArray<AFootiePlayer*> AllPlayers() const;
 
 	FFootieInput Input;
@@ -259,7 +286,7 @@ private:
 	float AiSpeed() const { return 0.9f + 0.13f * Difficulty; }
 	int32 TeamIndex(const FFootieTeam& T) const { return &T == &Teams[0] ? 0 : 1; }
 	void Teleport(AFootiePlayer* P, const FVector2D& At, float YawRad);
-	void PlaceTeam(FFootieTeam& T, int32 Phase, bool bOwnHalf, bool bKicking);
+	void PlaceTeam(FFootieTeam& T, int32 Phase, bool bOwnHalf, bool bKicking, bool bTeleport = true);
 	void HalfTime();
 	void FullTime();
 	void SecondHalf();

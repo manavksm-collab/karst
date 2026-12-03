@@ -66,5 +66,7 @@ struct FFootieInput
 	bool bSprint = false, bFinesse = false, bJockey = false, bPressCall = false;
 	bool bPassPressed = false, bThroughPressed = false, bSwitchPressed = false, bShootPressed = false;
 	bool bShootReleased = false, bLobReleased = false;
-	float ShootPower = 0.f, LobPower = 0.f, Charging = 0.f;
+	bool bPassReleased = false;   // pass fires on release: tap = assisted, hold = more power / longer
+	bool bChip = false;           // shoot released while the lob button is held
+	float ShootPower = 0.f, LobPower = 0.f, PassPower = 0.f, Charging = 0.f;
 };

@@ -4,7 +4,9 @@ An 11-a-side football match for UE5. It is a C++ port of the browser game in `..
 
 Status: builds and plays in UE 5.8 (tested with the Third Person mannequins, the retargeted mocap and a landscape bowl).
 
-What's in a match: a setup screen (six fictional clubs in 4-4-2, 4-3-3 or 4-2-3-1, difficulty, length, play or watch CPU vs CPU), the full ruleset, slow-motion goal replays, half-time and full-time stats with rematch, a pause menu, generated stadium sound (crowd that swells with the play, whistles, kicks, net, woodwork, roar, "ooh", boos), and a dressed ground: nets, corner flags, advertising boards, floodlight towers and a crowd seated on the slopes around the pitch.
+What's in a match: a setup screen (six fictional clubs in 4-4-2, 4-3-3 or 4-2-3-1, difficulty, length, play or watch CPU vs CPU), the full ruleset, slow-motion goal replays, half-time and full-time stats with rematch, a pause menu, generated stadium sound (crowd that swells with the play, whistles, kicks, net, woodwork, roar, "ooh", boos), and a dressed ground: nets, corner flags, advertising boards, floodlight towers and a crowd of instanced character models (Nanite, thousands of fans in their club colours) seated on the slopes around the pitch, cheering in waves round the ground when it gets loud.
+
+Play: hold-to-charge passing (tap for an assisted pass to feet, hold for a driven one), standing and sliding tackles, chips, finesse shots, through balls, crosses, jockeying and calling a press. The referee books reckless challenges and sends players off (a second yellow, or a dangerous lunge or professional foul), and plays advantage when the fouled side keeps the ball. At throw-ins, corners, free kicks, goal kicks and penalties the players run to their positions; the taker steps up to the ball before the restart is taken.
 
 | Path | What it is |
 |---|---|
@@ -13,6 +15,8 @@ What's in a match: a setup screen (six fictional clubs in 4-4-2, 4-3-3 or 4-2-3-
 | `Tools/bvh_to_fbx.py` | The Blender (bpy) script that produced `Mocap/`. |
 | `Tools/make_sounds.py` | Synthesizes the stadium sounds as WAV files (standard-library Python, no recordings). |
 | `Tools/fix_retargeted_pelvis.py` | Editor Python script that repairs the pelvis track of the retargeted clips (see below). |
+| `Tools/bake_crowd.py` | Editor Python script: bakes posed mannequins into the crowd meshes and makes the crowd materials. |
+| `Plugins/FootieGame/Source/FootieGameEditor` | Editor module with `FootieCrowdBaker.BakePosedMesh` (skeletal mesh + animation frame -> Nanite static mesh). |
 
 ## Setup
 1. **Content.** In your project (FOOTie): Add Feature or Content Pack, then Third Person. This provides the `SKM_Manny` and `SKM_Quinn` mannequins and their Anim Blueprint, which the plugin uses by default.
@@ -20,17 +24,19 @@ What's in a match: a setup screen (six fictional clubs in 4-4-2, 4-3-3 or 4-2-3-
 3. **Level.** Open your level with the landscape bowl. In World Settings, set GameMode Override to `FootieGameMode`.
 4. **Pitch.** Place a `FootieMatch` actor (Place Actors panel, search "Footie") on the floor of the bowl. On Play it traces the ground and builds a 105 × 68 m pitch with lines and goals at the highest ground point under it. It then spawns 22 players and a broadcast camera. If you skip this step, the game mode spawns the match at the first PlayerStart.
 5. **Sounds.** Run `python Tools/make_sounds.py <FOOTie>/Audio` and import the WAVs into `/Game/Footie/Audio` (tick Looping on `S_Crowd`). The match actor loads them from there by default; the game is silent without them.
-6. **Defaults.** Optional: in Project Settings, Maps & Modes, set the Editor Startup Map and Game Default Map to the stadium level and the Default GameMode to `FootieGameMode`. For packaged builds, add `/Game/Mocap/Mannequin` and `/Game/Footie/Audio` to "Additional Asset Directories to Cook", because the match actor finds those assets by path.
-7. **Play.** Press Play. The setup screen comes up first (skipped when the actor's `bAutoplay` is set, or turn off `bShowMenu`).
+6. **Crowd.** With the Third Person content and the retargeted mocap in place, run `Tools/bake_crowd.py` in the editor (Tools, Execute Python Script). It writes `/Game/Footie/Crowd` (four idle poses, a cheer pose, two materials), which the match actor uses by default. Without it the crowd is drawn as simple blocks.
+7. **Defaults.** Optional: in Project Settings, Maps & Modes, set the Editor Startup Map and Game Default Map to the stadium level and the Default GameMode to `FootieGameMode`. For packaged builds, add `/Game/Mocap/Mannequin` and `/Game/Footie/Audio` to "Additional Asset Directories to Cook", because the match actor finds those assets by path.
+8. **Play.** Press Play. The setup screen comes up first (skipped when the actor's `bAutoplay` is set, or turn off `bShowMenu`).
 
 | Keyboard | Gamepad | Action |
 |---|---|---|
 | WASD / arrows | Left stick | Move (relative to the camera) |
 | Shift | RT | Sprint |
-| J / Space | A | Pass. Defending: tackle |
-| K (hold) | B | Shoot (hold for power). Defending: tackle |
+| J / Space (tap or hold) | A | Pass: tap = assisted to feet, hold = driven and longer. Defending: standing tackle |
+| K (hold) | B | Shoot (hold for power). Defending: slide tackle |
 | L | Y | Through ball. Defending: hold to call a teammate to press |
 | I (hold) | X | Lob or cross |
+| hold I, tap K | hold X, tap B | Chip shot |
 | E + K | RB + B | Finesse shot |
 | E | LT | Jockey |
 | Q | LB | Switch player |
@@ -61,7 +67,7 @@ Without kick animations the game still plays, but players strike the ball with n
 - `FootieBall` integrates gravity, quadratic drag, Magnus swerve, bounces, rolling friction, posts, crossbar and net. Its trajectory solvers aim shots and lofted passes.
 - The AI (team shape, support, runs, pressing, marking, carrier decisions, goalkeeping) and the rules (throw-ins, corners, goal kicks, fouls, penalties, offside, halves with stoppage time) are ported from `../soccer/src/ai.js` and `match.js`.
 - Settings on the actor: Home and Away teams (left empty, they come from the club catalogue via HomeClub / AwayClub), match length, difficulty, CPU-vs-CPU autoplay, setup menu on/off, and grass colours.
-- **Footie | Audio**: every sound slot, plus Volume. **Footie | Stadium**: dressing and floodlights on/off; the crowd's spacing, cap and the height band above the pitch where spectators are seated (they only go on slopes that face the pitch). **Footie | Replay**: goal replays on/off, length and slow-motion speed.
+- **Footie | Audio**: every sound slot, plus Volume. **Footie | Stadium**: dressing and floodlight towers on/off, real floodlight lamps (off by day); the crowd meshes and materials; the crowd's spacing, cap and the height band above the pitch where spectators are seated (they only go on slopes that face the pitch). **Footie | Replay**: goal replays on/off, length and slow-motion speed.
 - Replays record every player's position, facing and velocity, the ball, and every kick or header clip at 30 Hz. Playback drives the characters through their own movement at a slowed global time dilation, so their locomotion and kick animations play in slow motion too.
 
 Motion data: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu), created with funding from NSF EIA-0196217.

@@ -70,8 +70,10 @@ void AFootiePlayer::ApplySteering(float Dt)
 	M->bOrientRotationToMovement = !WantFaceYaw.IsSet() && !bKicking;
 	if ((WantFaceYaw.IsSet() || bKicking) && Match)
 	{
-		const float TargetYaw = WantFaceYaw.IsSet() ? Match->PitchYawToWorldYaw(WantFaceYaw.GetValue()) : GetActorRotation().Yaw;
-		const FRotator R = FMath::RInterpConstantTo(GetActorRotation(), FRotator(0, TargetYaw, 0), Dt, 540.f);
+		// a kick turns the body into the strike quickly but smoothly (no snapping)
+		const bool bKickTurn = bKicking && KickFaceYaw.IsSet();
+		const float TargetYaw = bKickTurn ? KickFaceYaw.GetValue() : WantFaceYaw.IsSet() ? Match->PitchYawToWorldYaw(WantFaceYaw.GetValue()) : GetActorRotation().Yaw;
+		const FRotator R = FMath::RInterpConstantTo(GetActorRotation(), FRotator(0, TargetYaw, 0), Dt, bKickTurn ? 1000.f : 540.f);
 		SetActorRotation(R);
 	}
 	bSprinting = bSprinting && Stamina > 0.05f;
@@ -112,7 +114,7 @@ void AFootiePlayer::Tick(float Dt)
 	{
 		KickTimer -= Dt;
 		if (KickTimer <= 0.f && PendingHit) { auto Fn = MoveTemp(PendingHit); PendingHit = nullptr; Fn(); }
-		if (KickTimer < -0.35f) bKicking = false;
+		if (KickTimer < -0.35f) { bKicking = false; KickFaceYaw.Reset(); }
 	}
 	if (bDiving) { DiveTimer -= Dt; if (DiveTimer <= 0.f) bDiving = false; }
 }

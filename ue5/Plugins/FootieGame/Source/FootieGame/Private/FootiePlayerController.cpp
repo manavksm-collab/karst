@@ -117,16 +117,24 @@ void AFootiePlayerController::PlayerTick(float Dt)
 	In.bSwitchPressed = Pressed({ EKeys::Q, EKeys::Gamepad_LeftShoulder });
 	In.bShootPressed = Pressed({ EKeys::K, EKeys::Gamepad_FaceButton_Right });
 
-	// hold-to-charge shoot and lob, fire on release
+	// hold-to-charge pass, shoot and lob, fire on release
+	const bool bPass = Down({ EKeys::J, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom });
 	const bool bShoot = Down({ EKeys::K, EKeys::Gamepad_FaceButton_Right });
 	const bool bLob = Down({ EKeys::I, EKeys::Gamepad_FaceButton_Left });
+	if (bPass) PassHold += Dt;
 	if (bShoot) ShootHold += Dt;
 	if (bLob) LobHold += Dt;
+	In.PassPower = FMath::Clamp((PassHold - 0.12f) / 0.6f, 0.f, 1.f); // a tap stays 0 = assisted pass
 	In.ShootPower = FMath::Clamp(ShootHold / 0.9f, 0.f, 1.f);
 	In.LobPower = FMath::Clamp(LobHold / 0.9f, 0.f, 1.f);
-	if (bShootHeld && !bShoot) { In.bShootReleased = true; ShootHold = 0; }
-	if (bLobHeld && !bLob) { In.bLobReleased = true; LobHold = 0; }
-	In.Charging = bShoot ? In.ShootPower : bLob ? In.LobPower : 0.f;
-	bShootHeld = bShoot; bLobHeld = bLob;
+	if (bPassHeld && !bPass) { In.bPassReleased = true; PassHold = 0; }
+	if (bShootHeld && !bShoot)
+	{
+		In.bShootReleased = true; ShootHold = 0;
+		if (bLob) { In.bChip = true; bSkipLobRelease = true; } // lob held + shoot = chip
+	}
+	if (bLobHeld && !bLob) { if (!bSkipLobRelease) In.bLobReleased = true; bSkipLobRelease = false; LobHold = 0; }
+	In.Charging = bShoot ? In.ShootPower : bLob ? In.LobPower : bPass ? In.PassPower : 0.f;
+	bShootHeld = bShoot; bLobHeld = bLob; bPassHeld = bPass;
 	M->SetInput(In);
 }

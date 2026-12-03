@@ -39,6 +39,8 @@ public:
 	// steering
 	FVector2D WantVel = FVector2D::ZeroVector;
 	TOptional<float> WantFaceYaw;      // pitch-space yaw (radians), else face movement
+	TOptional<float> KickFaceYaw;      // world yaw (deg) to turn into while a kick winds up
+	int32 Yellows = 0;
 	float MaxSpeed(bool bWithBall) const;
 	void ApplySteering(float Dt);
 

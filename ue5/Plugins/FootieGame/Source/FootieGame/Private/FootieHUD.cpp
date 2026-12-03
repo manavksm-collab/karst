@@ -36,6 +36,9 @@ void AFootieHUD::DrawHUD()
 	Text(H.Def.Short, BX + 22 * U, BY + 10 * U, FLinearColor::White, 1.3f * U);
 	Text(FString::Printf(TEXT("%d - %d"), H.Score, A.Score), BX + 160 * U, BY + 10 * U, FLinearColor::White, 1.3f * U, true);
 	Text(A.Def.Short, BX + 230 * U, BY + 10 * U, FLinearColor::White, 1.3f * U);
+	// red cards
+	for (int32 k = 0; k < H.Reds; ++k) DrawRect(FLinearColor(0.85f, 0.05f, 0.05f), BX + 80 * U + k * 9 * U, BY + 8 * U, 6 * U, 10 * U);
+	for (int32 k = 0; k < A.Reds; ++k) DrawRect(FLinearColor(0.85f, 0.05f, 0.05f), BX + 290 * U - k * 9 * U, BY + 8 * U, 6 * U, 10 * U);
 	const int32 Min = FMath::FloorToInt(Match->Clock), Sec = FMath::FloorToInt(FMath::Fmod(Match->Clock, 1.f) * 60);
 	const float Reg = Match->Half == 1 ? 45.f : 90.f;
 	FString Clock = Match->Clock > Reg ? FString::Printf(TEXT("%d+%d'"), (int32)Reg, FMath::Max(1, Min - (int32)Reg + 1)) : FString::Printf(TEXT("%02d:%02d"), Min, Sec);
@@ -45,7 +48,8 @@ void AFootieHUD::DrawHUD()
 	if (Match->BannerTime > 0 && Match->State != EFootieState::HalfTime && Match->State != EFootieState::FullTime && !Match->IsReplaying())
 	{
 		const float Alpha = FMath::Clamp(Match->BannerTime * 2, 0.f, 1.f);
-		DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.7f * Alpha), 0, SH * 0.36f, SW, 110 * U);
+		FLinearColor Tint = Match->BannerTint; Tint.A = 0.78f * Alpha;
+		DrawRect(Tint, 0, SH * 0.36f, SW, 110 * U);
 		Text(Match->Banner, SW / 2, SH * 0.36f + 22 * U, FLinearColor(1, 1, 1, Alpha), 3.2f * U, true);
 	}
 
@@ -102,8 +106,8 @@ void AFootieHUD::DrawHUD()
 
 	if (Match->State == EFootieState::HalfTime || Match->State == EFootieState::FullTime)
 	{
-		Stats(SW / 2, SH * 0.3f);
-		Options(Match->PanelOptions(), Match->PanelRow, SW / 2, SH * 0.3f + 38 * U * 10.4f);
+		Stats(SW / 2, SH * 0.27f);
+		Options(Match->PanelOptions(), Match->PanelRow, SW / 2, SH * 0.27f + 38 * U * 11.4f);
 	}
 
 	if (AFootiePlayerController* PC = Cast<AFootiePlayerController>(PlayerOwner))
@@ -119,9 +123,9 @@ void AFootieHUD::DrawHUD()
 void AFootieHUD::Controls(float CX, float Y, float U)
 {
 	const FLinearColor C(0.85f, 0.88f, 0.92f);
-	Text(TEXT("Move WASD / left stick    Sprint Shift / RT    Pass J, Space / A    Shoot K (hold) / B"), CX, Y, C, 0.95f * U, true);
-	Text(TEXT("Through ball L / Y    Lob or cross I (hold) / X    Finesse E + K / RB + B    Jockey E / LT"), CX, Y + 32 * U, C, 0.95f * U, true);
-	Text(TEXT("Switch player Q / LB    Defending: tackle J or K, call press L    Camera C / Back    Pause P, Esc / Start"), CX, Y + 64 * U, C, 0.95f * U, true);
+	Text(TEXT("Move WASD / left stick    Sprint Shift / RT    Pass J, Space / A (tap = to feet, hold = driven)    Shoot K (hold) / B"), CX, Y, C, 0.95f * U, true);
+	Text(TEXT("Through ball L / Y    Lob or cross I (hold) / X    Chip: hold I, tap K    Finesse E + K / RB + B    Jockey E / LT"), CX, Y + 32 * U, C, 0.95f * U, true);
+	Text(TEXT("Switch player Q / LB    Defending: J / A stand tackle, K / B slide tackle, L / Y call press    Camera C / Back    Pause P, Esc / Start"), CX, Y + 64 * U, C, 0.95f * U, true);
 }
 
 void AFootieHUD::Options(const TArray<FString>& Items, int32 Selected, float CX, float Y)
@@ -185,7 +189,8 @@ void AFootieHUD::Stats(float CX, float Y)
 		{ TEXT("Passes completed"), FString::Printf(TEXT("%d/%d"), H.PassesOk, H.Passes), FString::Printf(TEXT("%d/%d"), A.PassesOk, A.Passes) },
 		{ TEXT("Corners"), FString::FromInt(H.Corners), FString::FromInt(A.Corners) },
 		{ TEXT("Fouls"), FString::FromInt(H.Fouls), FString::FromInt(A.Fouls) },
-		{ TEXT("Offsides"), FString::FromInt(H.Offsides), FString::FromInt(A.Offsides) } };
+		{ TEXT("Offsides"), FString::FromInt(H.Offsides), FString::FromInt(A.Offsides) },
+		{ TEXT("Yellow / red cards"), FString::Printf(TEXT("%d / %d"), H.Yellows, H.Reds), FString::Printf(TEXT("%d / %d"), A.Yellows, A.Reds) } };
 	const float W = 620 * U, RowH = 38 * U, N = UE_ARRAY_COUNT(Rows);
 	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.88f), CX - W / 2, Y, W, RowH * (N + 2.6f));
 	Text(FString::Printf(TEXT("%s  %d - %d  %s"), *H.Def.Name, H.Score, A.Score, *A.Def.Name), CX, Y + 12 * U, FLinearColor::White, 1.3f * U, true);
