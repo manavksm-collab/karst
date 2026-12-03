@@ -23,3 +23,6 @@ an Arcade ladder vs CPU, 2-player Versus, attract-mode demo, chiptune audio, gam
 - **P2:** arrows move · `.` punch · `/` kick (or Numpad 1/2)
 - Hold back to block (down-back blocks low). Esc pauses, M mutes.
 - Specials (facing right): ↓↘→+P projectile · →↓↘+P uppercut · ↓↙←+K spin kick · ↓↘→↓↘→+P super (full meter)
+
+## Touchline 26 (3D football game)
+`soccer/` is an 11-a-side 3D football game built on three.js, with players animated from CMU motion capture. It has a broadcast camera, a full ruleset, replays and fictional clubs. See `soccer/README.md` for the controls and architecture, and `soccer/RESOURCES.md` for the survey of GitHub engines and mocap projects. The built copy in `dist/soccer/` deploys to `/soccer/`.

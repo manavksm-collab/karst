@@ -1,0 +1,16 @@
+{
+  "name": "pitch-legends",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "3D football game built on three.js with CMU motion-capture animation",
+  "scripts": {
+    "anim": "node tools/bvh2anim.mjs ../cmu-mocap/data assets/anim.json",
+    "vendor": "node tools/vendor.mjs",
+    "serve": "python3 -m http.server 8080",
+    "build": "node tools/vendor.mjs && node tools/build.mjs"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  }
+}
