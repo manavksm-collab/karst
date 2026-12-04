@@ -9,6 +9,24 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Engine/SkinnedAsset.h"
+#include "ReferenceSkeleton.h"
+
+namespace
+{
+	// body height relative to the reference build (head bone at 169.75 cm in the bind pose); kit regions scale with it
+	float BodyScale(const USkinnedMeshComponent* C)
+	{
+		const USkinnedAsset* A = C ? C->GetSkinnedAsset() : nullptr;
+		if (!A) return 1.f;
+		const FReferenceSkeleton& R = A->GetRefSkeleton();
+		int32 I = R.FindBoneIndex(TEXT("head"));
+		if (I == INDEX_NONE) return 1.f;
+		FTransform T = FTransform::Identity;
+		for (; I != INDEX_NONE; I = R.GetParentIndex(I)) T = T * R.GetRefBonePose()[I];
+		return FMath::Clamp(static_cast<float>(T.GetLocation().Z) / 169.75f, 0.85f, 1.15f);
+	}
+}
 
 AFootiePlayer::AFootiePlayer()
 {
@@ -38,6 +56,80 @@ AFootiePlayer::AFootiePlayer()
 }
 
 void AFootiePlayer::BeginPlay() { Super::BeginPlay(); }
+
+void AFootiePlayer::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (Appearance) { Appearance->Destroy(); Appearance = nullptr; }
+	Super::EndPlay(Reason);
+}
+
+void AFootiePlayer::ApplyAppearance(UClass* AppearanceClass, const FFootieKit& Kit)
+{
+	if (!AppearanceClass || !GetWorld()) return;
+	if (Appearance) { Appearance->Destroy(); Appearance = nullptr; }
+	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn; SP.Owner = this;
+	Appearance = GetWorld()->SpawnActor<AActor>(AppearanceClass, GetMesh()->GetComponentTransform(), SP);
+	if (!Appearance) return;
+	Appearance->SetActorEnableCollision(false);
+	Appearance->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	// the mannequin keeps animating (kicks, dives, locomotion) but is not drawn; the character follows its pose
+	USkeletalMeshComponent* Driver = GetMesh();
+	Driver->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Driver->SetRenderInMainPass(false); Driver->SetRenderInDepthPass(false); Driver->SetCastShadow(false);
+	// not cached in a static: the asset can be re-created in the editor between Play sessions
+	UMaterialInterface* Overlay = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Footie/Stadium/M_KitOverlay.M_KitOverlay"));
+	auto SetKitColour = [](UMaterialInstanceDynamic* MID, const FLinearColor& C)
+	{
+		for (const TCHAR* Param : { TEXT("C_color"), TEXT("diffuse_color_1"), TEXT("diffuse_color_2"), TEXT("B_diffuse_color_1"), TEXT("BaseColor"), TEXT("Tint"), TEXT("Color") })
+			MID->SetVectorParameterValue(Param, C);
+	};
+	TArray<USkinnedMeshComponent*> Parts; Appearance->GetComponents<USkinnedMeshComponent>(Parts);
+	float Scale = 1.f;
+	for (const USkinnedMeshComponent* C : Parts) if (C->GetName().Contains(TEXT("Body"))) Scale = BodyScale(C);
+	for (USkinnedMeshComponent* C : Parts)
+	{
+		// drive every part (body, face, outfit) straight from the mannequin by bone name; no anim graphs to run
+		if (USkeletalMeshComponent* SK = Cast<USkeletalMeshComponent>(C)) SK->SetAnimInstanceClass(nullptr);
+		C->SetLeaderPoseComponent(Driver, true);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->bEnableUpdateRateOptimizations = true;
+		const FString N = C->GetName() + TEXT("|") + (C->GetSkinnedAsset() ? C->GetSkinnedAsset()->GetName() : FString());
+		const bool bBody = N.Contains(TEXT("Body")), bFace = N.Contains(TEXT("Face"));
+		if (bFace) continue;
+		if (bBody)
+		{
+			// socks, boots (and keeper gloves) painted over the bare legs / hands
+			if (Overlay)
+			{
+				UMaterialInstanceDynamic* O = UMaterialInstanceDynamic::Create(Overlay, this);
+				O->SetScalarParameterValue(TEXT("Mode"), 0.f); O->SetScalarParameterValue(TEXT("Gloves"), Kit.bGloves ? 1.f : 0.f);
+				O->SetVectorParameterValue(TEXT("SockColor"), Kit.Socks); O->SetVectorParameterValue(TEXT("SockStripe"), Kit.SockStripe);
+				O->SetVectorParameterValue(TEXT("BootColor"), Kit.Boots); O->SetVectorParameterValue(TEXT("GloveColor"), Kit.Gloves);
+				O->SetVectorParameterValue(TEXT("ShirtColor"), Kit.Shirt); O->SetVectorParameterValue(TEXT("ShortsColor"), Kit.Shorts);
+				O->SetScalarParameterValue(TEXT("Scale"), Scale);
+				C->SetOverlayMaterial(O);
+			}
+			continue;
+		}
+		// outfit: shirt and shorts take the kit colours; the shirt pattern goes on as an overlay
+		for (int32 i = 0; i < C->GetNumMaterials(); ++i)
+		{
+			UMaterialInterface* Orig = C->GetMaterial(i);
+			const FString MatName = Orig ? Orig->GetName() : FString();
+			UMaterialInstanceDynamic* MID = C->CreateAndSetMaterialInstanceDynamic(i);
+			if (!MID) continue;
+			const bool bShorts = MatName.Contains(TEXT("Short")) || MatName.Contains(TEXT("short"));
+			SetKitColour(MID, bShorts ? Kit.Shorts : Kit.Shirt);
+		}
+		if (Overlay && Kit.Pattern > 0)
+		{
+			UMaterialInstanceDynamic* O = UMaterialInstanceDynamic::Create(Overlay, this);
+			O->SetScalarParameterValue(TEXT("Mode"), 1.f); O->SetScalarParameterValue(TEXT("Pattern"), (float)Kit.Pattern);
+			O->SetVectorParameterValue(TEXT("PatternColor"), Kit.Alt); O->SetScalarParameterValue(TEXT("Scale"), Scale);
+			C->SetOverlayMaterial(O);
+		}
+	}
+}
 
 FVector2D AFootiePlayer::Forward() const
 {

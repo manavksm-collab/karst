@@ -1,0 +1,128 @@
+[
+ {
+  "preset": "Mateo",
+  "name": "Mateo",
+  "hair": "S_SideSweptFringe",
+  "beard": "Beard_S_Stubble",
+  "group": "Players"
+ },
+ {
+  "preset": "Mateo",
+  "name": "Mateo2",
+  "hair": "S_BuzzCut",
+  "beard": null,
+  "group": "Players"
+ },
+ {
+  "preset": "Trey",
+  "name": "Trey",
+  "hair": "S_Cornrows",
+  "beard": null,
+  "group": "Players"
+ },
+ {
+  "preset": "Trey",
+  "name": "Trey2",
+  "hair": "S_360Waves",
+  "beard": "Goatee_S_ChinStrap",
+  "group": "Players"
+ },
+ {
+  "preset": "Mikel",
+  "name": "Mikel",
+  "hair": "S_BuzzCut",
+  "beard": "Beard_S_Stubble",
+  "group": "Players"
+ },
+ {
+  "preset": "Mikel",
+  "name": "Mikel2",
+  "hair": "S_SlickBack",
+  "beard": "Beard_S_Full",
+  "group": "Players"
+ },
+ {
+  "preset": "Kelvin",
+  "name": "Kelvin",
+  "hair": "S_CoilBuzzCut",
+  "beard": "Beard_S_Uneven",
+  "group": "Players"
+ },
+ {
+  "preset": "Kelvin",
+  "name": "Kelvin2",
+  "hair": "S_AfroFade",
+  "beard": null,
+  "group": "Players"
+ },
+ {
+  "preset": "Cameron",
+  "name": "Cameron",
+  "hair": "M_SideSweptFringe",
+  "beard": null,
+  "group": "Players"
+ },
+ {
+  "preset": "Cameron",
+  "name": "Cameron2",
+  "hair": "S_Messy",
+  "beard": "Beard_M_Stubble",
+  "group": "Players"
+ },
+ {
+  "preset": "Lorenzo",
+  "name": "Lorenzo",
+  "hair": "S_SlickBack",
+  "beard": "Beard_S_Full",
+  "group": "Players"
+ },
+ {
+  "preset": "Lorenzo",
+  "name": "Lorenzo2",
+  "hair": "S_Casual",
+  "beard": "Goatee_M_Pointed",
+  "group": "Players"
+ },
+ {
+  "preset": "Orlando",
+  "name": "Orlando",
+  "hair": "S_CurlyFade",
+  "beard": "Beard_S_Curly",
+  "group": "Players"
+ },
+ {
+  "preset": "Orlando",
+  "name": "Orlando2",
+  "hair": "S_AfroFade",
+  "beard": "Beard_S_Stubble",
+  "group": "Players"
+ },
+ {
+  "preset": "Omari",
+  "name": "Omari",
+  "hair": "S_AfroFade",
+  "beard": null,
+  "group": "Players"
+ },
+ {
+  "preset": "Isaiah",
+  "name": "Isaiah",
+  "hair": "S_360Waves",
+  "beard": "Goatee_S_ChinStrap",
+  "group": "Players"
+ },
+ {
+  "preset": "Victor",
+  "name": "Victor",
+  "hair": "S_PulledBack",
+  "beard": "Beard_L_Full",
+  "group": "Keepers"
+ },
+ {
+  "preset": "Bruce",
+  "name": "Bruce",
+  "hair": "S_BrushCut",
+  "beard": "Beard_M_Stubble",
+  "group": "Keepers"
+ }
+]

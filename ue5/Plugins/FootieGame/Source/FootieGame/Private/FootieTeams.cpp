@@ -3,7 +3,7 @@
 namespace
 {
 	struct FSlot { const TCHAR* Pos; float X, Y; };
-	struct FClub { const TCHAR* Id; const TCHAR* Name; const TCHAR* Short; int32 Ovr; const TCHAR* Formation; const TCHAR* Shirt; const TCHAR* Shorts; const TCHAR* AwayShirt; const TCHAR* AwayShorts; };
+	struct FClub { const TCHAR* Id; const TCHAR* Name; const TCHAR* Short; int32 Ovr; const TCHAR* Formation; const TCHAR* Shirt; const TCHAR* Shorts; const TCHAR* AwayShirt; const TCHAR* AwayShorts; const TCHAR* Alt; const TCHAR* AwayAlt; int32 Pattern; };
 
 	const FSlot F442[11] = { {TEXT("GK"), .02f, 0}, {TEXT("RB"), .24f, .72f}, {TEXT("CB"), .19f, .24f}, {TEXT("CB"), .19f, -.24f}, {TEXT("LB"), .24f, -.72f},
 		{TEXT("RM"), .46f, .74f}, {TEXT("CM"), .41f, .2f}, {TEXT("CM"), .41f, -.2f}, {TEXT("LM"), .46f, -.74f}, {TEXT("ST"), .62f, .16f}, {TEXT("ST"), .63f, -.16f} };
@@ -13,12 +13,12 @@ namespace
 		{TEXT("DM"), .36f, .2f}, {TEXT("DM"), .36f, -.2f}, {TEXT("RW"), .56f, .7f}, {TEXT("AM"), .55f, 0}, {TEXT("LW"), .56f, -.7f}, {TEXT("ST"), .68f, 0} };
 
 	const FClub Clubs[] = {
-		{ TEXT("kar"), TEXT("Karst City"), TEXT("KAR"), 84, TEXT("4-3-3"), TEXT("c8102e"), TEXT("f4f4f4"), TEXT("1a1a1a"), TEXT("1a1a1a") },
-		{ TEXT("riv"), TEXT("Riverside Athletic"), TEXT("RIV"), 82, TEXT("4-2-3-1"), TEXT("6cabdd"), TEXT("ffffff"), TEXT("1c2c5b"), TEXT("1c2c5b") },
-		{ TEXT("npu"), TEXT("Northport United"), TEXT("NPU"), 80, TEXT("4-4-2"), TEXT("f2b705"), TEXT("111111"), TEXT("ffffff"), TEXT("ffffff") },
-		{ TEXT("gra"), TEXT("Granite Rovers"), TEXT("GRA"), 78, TEXT("4-4-2"), TEXT("16803c"), TEXT("ffffff"), TEXT("f0e6c8"), TEXT("16803c") },
-		{ TEXT("har"), TEXT("Harbour Wanderers"), TEXT("HAR"), 81, TEXT("4-3-3"), TEXT("14285a"), TEXT("14285a"), TEXT("e85d2a"), TEXT("e85d2a") },
-		{ TEXT("ash"), TEXT("Ashford Royal"), TEXT("ASH"), 79, TEXT("4-2-3-1"), TEXT("5b2a86"), TEXT("5b2a86"), TEXT("d9d9d9"), TEXT("5b2a86") },
+		{ TEXT("kar"), TEXT("Karst City"), TEXT("KAR"), 84, TEXT("4-3-3"), TEXT("c8102e"), TEXT("f4f4f4"), TEXT("1a1a1a"), TEXT("1a1a1a"), TEXT("f4f4f4"), TEXT("c8102e"), 1 },
+		{ TEXT("riv"), TEXT("Riverside Athletic"), TEXT("RIV"), 82, TEXT("4-2-3-1"), TEXT("6cabdd"), TEXT("ffffff"), TEXT("1c2c5b"), TEXT("1c2c5b"), TEXT("ffffff"), TEXT("6cabdd"), 0 },
+		{ TEXT("npu"), TEXT("Northport United"), TEXT("NPU"), 80, TEXT("4-4-2"), TEXT("f2b705"), TEXT("111111"), TEXT("ffffff"), TEXT("ffffff"), TEXT("111111"), TEXT("f2b705"), 2 },
+		{ TEXT("gra"), TEXT("Granite Rovers"), TEXT("GRA"), 78, TEXT("4-4-2"), TEXT("16803c"), TEXT("ffffff"), TEXT("f0e6c8"), TEXT("16803c"), TEXT("ffffff"), TEXT("16803c"), 3 },
+		{ TEXT("har"), TEXT("Harbour Wanderers"), TEXT("HAR"), 81, TEXT("4-3-3"), TEXT("14285a"), TEXT("14285a"), TEXT("e85d2a"), TEXT("e85d2a"), TEXT("e8e8e8"), TEXT("14285a"), 4 },
+		{ TEXT("ash"), TEXT("Ashford Royal"), TEXT("ASH"), 79, TEXT("4-2-3-1"), TEXT("5b2a86"), TEXT("5b2a86"), TEXT("d9d9d9"), TEXT("5b2a86"), TEXT("d4af37"), TEXT("5b2a86"), 0 },
 	};
 
 	const TCHAR* Last[] = { TEXT("Almeida"), TEXT("Brandt"), TEXT("Castell"), TEXT("Duarte"), TEXT("Eriksen"), TEXT("Ferro"), TEXT("Galvan"), TEXT("Holm"), TEXT("Ibarra"), TEXT("Jansen"),
@@ -62,6 +62,7 @@ FFootieTeamDef FootieTeams::Get(int32 I)
 	FFootieTeamDef T;
 	T.Name = C.Name; T.Short = C.Short; T.Formation = C.Formation; T.Ovr = C.Ovr;
 	T.Shirt = Hex(C.Shirt); T.Shorts = Hex(C.Shorts); T.AwayShirt = Hex(C.AwayShirt); T.AwayShorts = Hex(C.AwayShorts);
+	T.Alt = Hex(C.Alt); T.AwayAlt = Hex(C.AwayAlt); T.Pattern = C.Pattern;
 	const FString Form = C.Formation;
 	const FSlot* Slots = Form == TEXT("4-4-2") ? F442 : Form == TEXT("4-2-3-1") ? F4231 : F433;
 	FRandomStream R(C.Id[0] * 7919 + C.Id[2] * 31);
@@ -90,6 +91,6 @@ void FootieTeams::ResolveKitClash(const FFootieTeamDef& Home, FFootieTeamDef& Aw
 	const float LumA = A.GetLuminance(), LumB = B.GetLuminance();
 	if (Dist < 0.35f || FMath::Abs(LumA - LumB) < 0.04f && Dist < 0.6f)
 	{
-		Away.Shirt = Away.AwayShirt; Away.Shorts = Away.AwayShorts;
+		Away.Shirt = Away.AwayShirt; Away.Shorts = Away.AwayShorts; Away.Alt = Away.AwayAlt; Away.Pattern = 0; // change kits are plain
 	}
 }

@@ -61,6 +61,10 @@ public:
 	// UE5 Third Person mannequins; set MetaHumans or kit meshes here for full realism.
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters") TArray<TSoftObjectPtr<USkeletalMesh>> PlayerMeshes;
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters") TSoftClassPtr<UAnimInstance> PlayerAnimClass;
+	// Realistic look: every character Blueprint (e.g. built MetaHumans) found under these folders is used
+	// as a player / goalkeeper appearance, driven by the animated mannequin. Empty folder = mannequins.
+	UPROPERTY(EditAnywhere, Category = "Footie|Characters", meta = (ContentDir)) FDirectoryPath PlayerAppearanceFolder;
+	UPROPERTY(EditAnywhere, Category = "Footie|Characters", meta = (ContentDir)) FDirectoryPath KeeperAppearanceFolder;
 	// Retargeted mocap kicks (from ue5/Mocap). Played as dynamic montages in AnimSlot.
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters") TSoftObjectPtr<UAnimSequenceBase> KickPass;
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters") TSoftObjectPtr<UAnimSequenceBase> KickShot;

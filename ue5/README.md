@@ -10,6 +10,8 @@ Goals have round posts and crossbar, thin stanchions and a see-through mesh net 
 
 Play: hold-to-charge passing (tap for an assisted pass to feet, hold for a driven one), standing and sliding tackles, chips, finesse shots, through balls, crosses, jockeying and calling a press. The referee books reckless challenges and sends players off (a second yellow, or a dangerous lunge or professional foul), and plays advantage when the fouled side keeps the ball. At throw-ins, corners, free kicks, goal kicks and penalties the players run to their positions; the taker steps up to the ball before the restart is taken. Skill moves: drag-back, body feint (wrong-foots defenders in front), knock-on and fake shot; the AI uses them too, more often with better dribblers.
 
+Players: 22 realistic footballers built as MetaHumans, with 16 outfield looks and 2 keepers. The looks mix faces, skin tones, hair and facial hair, and are shared out across both sides. Each wears a crew-neck shirt and shorts in the club colours. Club shirts are striped, hooped, halved, sashed or plain, change kits are plain, and socks carry two stripes. Every player has boots, and the keepers wear gloves. The players are animated by the same mannequin skeleton that runs the locomotion, kicks and dives.
+
 Controllers: any Xbox pad (XInput) and PlayStation DualShock 4 / DualSense / DualSense Edge pads (through Unreal's GameInput plugin) work, and every connected pad controls the player, whichever slot it lands in.
 
 | Path | What it is |
@@ -23,6 +25,8 @@ Controllers: any Xbox pad (XInput) and PlayStation DualShock 4 / DualSense / Dua
 | `Tools/make_net_material.py` | Editor Python script: makes `M_Net`, the masked, two-sided goal-net material. |
 | `Config/FootieControllers.ini` | Append to your project's `Config/DefaultInput.ini` for PlayStation pads and single-player pad routing. |
 | `Tools/bake_crowd.py` | Editor Python script: bakes posed mannequins into the crowd meshes and makes the crowd materials. |
+| `Tools/make_metahuman_squad.py`, `Tools/footie_squad.json` | Editor Python script and its squad list: builds the footballer MetaHumans (preset face, hair, facial hair, shirt and shorts) into `/Game/Footie/MetaHumans`. |
+| `Tools/make_kit_overlay.py` | Editor Python script: makes `M_KitOverlay`, which paints shirt patterns, socks, boots and keeper gloves on the MetaHumans. |
 | `Plugins/FootieGame/Source/FootieGameEditor` | Editor module with `FootieCrowdBaker.BakePosedMesh` (skeletal mesh + animation frame -> Nanite static mesh). |
 
 ## Setup
@@ -33,8 +37,16 @@ Controllers: any Xbox pad (XInput) and PlayStation DualShock 4 / DualSense / Dua
 5. **Sounds.** Run `python Tools/make_sounds.py <FOOTie>/Audio` and import the WAVs into `/Game/Footie/Audio` (tick Looping on `S_Crowd`). The match actor loads them from there by default; the game is silent without them.
 6. **Crowd.** With the Third Person content and the retargeted mocap in place, run `Tools/bake_crowd.py` in the editor (Tools, Execute Python Script). It writes `/Game/Footie/Crowd` (four idle poses, a cheer pose, two materials), which the match actor uses by default. Without it the crowd is drawn as simple blocks.
 7. **Dive, nets, controllers.** Run `Tools/make_gk_dive.py` and `Tools/make_net_material.py` in the editor. Enable the GameInput and GameInputWindows plugins (Edit, Plugins) and append `Config/FootieControllers.ini` to `Config/DefaultInput.ini`. The plugin itself enables ProceduralMeshComponent for the nets.
-8. **Defaults.** Optional: in Project Settings, Maps & Modes, set the Editor Startup Map and Game Default Map to the stadium level and the Default GameMode to `FootieGameMode`. For packaged builds, add `/Game/Mocap/Mannequin` and `/Game/Footie/Audio` to "Additional Asset Directories to Cook", because the match actor finds those assets by path.
-9. **Play.** Press Play. The setup screen comes up first (skipped when the actor's `bAutoplay` is set, or turn off `bShowMenu`).
+8. **Footballers.** Optional, but this is what makes the players look real. Enable the MetaHuman Character plugin (Edit, Plugins) and install the engine's "MetaHuman Creator core data" component (Epic Games Launcher, the engine's Options). Sign in to Epic in the editor, because auto-rigging and textures run in the cloud. Then:
+   - Run `Tools/make_kit_overlay.py`.
+   - Run `Tools/make_metahuman_squad.py` (Tools, Execute Python Script).
+   - It builds the looks listed in `footie_squad.json` into `/Game/Footie/MetaHumans/Players` and `/Keepers`. It takes about 4 minutes per look.
+   - It skips looks that are already built. On a 16 GB machine, restart the editor every few looks.
+   - Add `r.GPUSkin.UnlimitedBoneInfluences=True` and `r.GPUSkin.Support16BitBoneIndex=True` under `[/Script/Engine.RendererSettings]` in `Config/DefaultEngine.ini`.
+
+   Without these, players use the Third Person mannequins.
+9. **Defaults.** Optional: in Project Settings, Maps & Modes, set the Editor Startup Map and Game Default Map to the stadium level and the Default GameMode to `FootieGameMode`. For packaged builds, add `/Game/Mocap/Mannequin`, `/Game/Footie/Audio`, `/Game/Footie/Crowd`, `/Game/Footie/Stadium` and `/Game/Footie/MetaHumans` to "Additional Asset Directories to Cook", because the match actor finds those assets by path.
+10. **Play.** Press Play. The setup screen comes up first (skipped when the actor's `bAutoplay` is set, or turn off `bShowMenu`).
 
 | Keyboard | Gamepad | Action |
 |---|---|---|
@@ -63,6 +75,13 @@ In the editor, Esc stops Play, so use P to pause.
 ## Making the players look real
 The `FootieMatch` actor's details panel has a **Footie | Characters** section:
 
+- **PlayerAppearanceFolder / KeeperAppearanceFolder:** folders of character Blueprints, by default `/Game/Footie/MetaHumans/Players` and `/Keepers`, which is where `make_metahuman_squad.py` builds to.
+  - Every `BP_*` in them is one look, and looks are dealt out so that teammates differ.
+  - The look is spawned on top of the hidden mannequin, and its body, face, groom and outfit meshes all follow the mannequin's pose by bone name. Animation therefore needs no MetaHuman retargeting.
+  - The outfit's materials take the shirt and shorts colours.
+  - The `M_KitOverlay` overlay paints the shirt pattern, the socks with their stripes, the boots, and the keepers' gloves. It works from bind-pose position, scaled to each body's height.
+  - The overlay also covers skin under the kit in the kit colours, so a thigh or shoulder poking through the cloth still reads as cloth.
+  - Leave the folders empty to use the meshes below.
 - **PlayerMeshes:** any humanoid skeletal meshes on the UE5 skeleton, such as MetaHumans (exported bodies) or kit models. Players cycle through the list. Each player's materials get the shirt colour through the first parameter found among `Tint`, `Paint Tint`, `BaseColor`, `Base Color`, `Color` and `ShirtColor`, so add one of those to your kit material.
 - **PlayerAnimClass:** the locomotion Anim Blueprint. It needs a `DefaultSlot` slot node (the Third Person one has it) so that kicks can play.
 - **Kick animations** (KickPass, KickShot, KickPower, KickCross, KickThrough, KickClear) and **HeaderAnim**: retarget them from `Mocap/` as described below. They default to `/Game/Mocap/Mannequin/A_Kick_*` and `A_Jump_Header`. **KickContactTime** is the moment, in seconds into each clip, when the foot meets the ball (0.8 s; the retargeted kicks are about 1.6 s long). **HeaderContactTime** is the top of the header jump (1.8 s).

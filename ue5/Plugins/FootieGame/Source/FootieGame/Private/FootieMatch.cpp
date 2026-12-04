@@ -24,6 +24,8 @@
 #include "FootieTeams.h"
 #include "Components/TextRenderComponent.h"
 #include "ProceduralMeshComponent.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/Blueprint.h"
 
 using namespace Footie;
 
@@ -45,6 +47,8 @@ AFootieMatch::AFootieMatch()
 	HeaderAnim = Anim(TEXT("A_Jump_Header"));
 	DiveAnim = Anim(TEXT("A_GK_Dive"));
 	NetMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Footie/Stadium/M_Net.M_Net")));
+	PlayerAppearanceFolder.Path = TEXT("/Game/Footie/MetaHumans/Players");
+	KeeperAppearanceFolder.Path = TEXT("/Game/Footie/MetaHumans/Keepers");
 	auto Snd = [](const TCHAR* N) { return TSoftObjectPtr<USoundBase>(FSoftObjectPath(FString::Printf(TEXT("/Game/Footie/Audio/%s.%s"), N, N))); };
 	CrowdLoop = Snd(TEXT("S_Crowd")); RoarSound = Snd(TEXT("S_Roar")); OohSound = Snd(TEXT("S_Ooh")); BooSound = Snd(TEXT("S_Boo"));
 	WhistleSound = Snd(TEXT("S_Whistle")); WhistleLongSound = Snd(TEXT("S_WhistleLong")); WhistleEndSound = Snd(TEXT("S_WhistleEnd"));
@@ -574,6 +578,27 @@ void AFootieMatch::SpawnTeams()
 			if ((AnimClass = LoadClass<UAnimInstance>(nullptr, AssetPath)) != nullptr) break;
 	if (Meshes.Num() == 0) UE_LOG(LogTemp, Warning, TEXT("Footie: no player mesh found. Add the Third Person content pack or set PlayerMeshes on the FootieMatch actor."));
 
+	// character Blueprints (built MetaHumans) to dress the players in
+	auto FindAppearances = [](const FString& Folder)
+	{
+		TArray<UClass*> Out;
+		if (Folder.IsEmpty()) return Out;
+		IAssetRegistry& AR = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+		TArray<FAssetData> Found;
+		AR.GetAssetsByPath(FName(*Folder), Found, true);
+		for (const FAssetData& A : Found)
+		{
+			const FString Name = A.AssetName.ToString();
+			if (!Name.StartsWith(TEXT("BP_"))) continue;
+			const FString ClassPath = A.GetObjectPathString() + TEXT("_C");
+			if (UClass* C = LoadClass<AActor>(nullptr, *ClassPath)) Out.Add(C);
+		}
+		Out.Sort([](const UClass& X, const UClass& Y) { return X.GetName() < Y.GetName(); });
+		return Out;
+	};
+	const TArray<UClass*> OutfieldLooks = FindAppearances(PlayerAppearanceFolder.Path), KeeperLooks = FindAppearances(KeeperAppearanceFolder.Path);
+	if (OutfieldLooks.Num()) UE_LOG(LogTemp, Log, TEXT("Footie: %d player and %d keeper appearances"), OutfieldLooks.Num(), KeeperLooks.Num());
+	int32 LookCursor = 0;
 	const FFootieTeamDef* Defs[2] = { &Home, &Away };
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
@@ -595,6 +620,23 @@ void AFootieMatch::SpawnTeams()
 			const bool GK = D.Role == EFootieRole::GK;
 			const FLinearColor Shirt = GK ? (Side == 0 ? FLinearColor(0.1f, 0.7f, 0.15f) : FLinearColor(1.f, 0.4f, 0.f)) : T.Def.Shirt;
 			P->SetTeamLook(Shirt, T.Def.Shorts, Side == UserTeam ? FLinearColor(1.f, 0.78f, 0.1f) : FLinearColor(0.9f, 0.1f, 0.12f));
+			{
+				// spread the faces over both squads; keepers use keeper looks when there are any
+				const TArray<UClass*>& Pool = (GK && KeeperLooks.Num()) ? KeeperLooks : OutfieldLooks;
+				if (Pool.Num())
+				{
+					const int32 K = GK && KeeperLooks.Num() ? Side % Pool.Num() : (LookCursor++ * 7 + Side * 3) % Pool.Num();
+					FFootieKit Kit;
+					Kit.Shirt = Shirt; Kit.Alt = GK ? Shirt * 0.4f : T.Def.Alt; Kit.Pattern = GK ? 0 : T.Def.Pattern;
+					Kit.Shorts = GK ? FLinearColor(0.03f, 0.03f, 0.03f) : T.Def.Shorts;
+					// socks in the shirt colour (or the shorts colour when the shirt is very light), trimmed in the other
+					Kit.Socks = GK ? Shirt : (T.Def.Shirt.GetLuminance() > 0.6f ? T.Def.Shorts : T.Def.Shirt);
+					Kit.SockStripe = GK ? FLinearColor(0.03f, 0.03f, 0.03f) : (Kit.Socks.Equals(T.Def.Alt, 0.05f) ? T.Def.Shorts : T.Def.Alt);
+					Kit.Boots = (P->Data.Number % 3 == 0) ? FLinearColor(0.85f, 0.85f, 0.85f) : (P->Data.Number % 3 == 1 ? FLinearColor(0.02f, 0.02f, 0.02f) : T.Def.Alt * 0.8f);
+					Kit.bGloves = GK; Kit.Gloves = Side == 0 ? FLinearColor(0.9f, 0.9f, 0.9f) : FLinearColor(0.05f, 0.05f, 0.05f);
+					P->ApplyAppearance(Pool[K], Kit);
+				}
+			}
 			T.Players.Add(P);
 		}
 	}

@@ -59,6 +59,10 @@ public:
 	void Tick(float Dt) override;
 	void SetTeamLook(const FLinearColor& Shirt, const FLinearColor& Shorts, const FLinearColor& RingColor);
 	void SetControlled(bool bOn);
+	// Dress the player as a character Blueprint (e.g. a built MetaHuman): spawned, attached to the
+	// (then hidden) animated mannequin and driven by its pose. Kit colours go to the outfit materials.
+	void ApplyAppearance(UClass* AppearanceClass, const FFootieKit& Kit);
+	UPROPERTY() AActor* Appearance = nullptr;
 
 	// GK save bookkeeping
 	bool bSaveDecided = false; int32 SaveWill = -1; float ReactTimer = 0.f, SaveWindow = 0.f; FVector SaveTarget; float SaveTime = 0.f;
@@ -66,6 +70,7 @@ public:
 
 protected:
 	void BeginPlay() override;
+	void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
 	UPROPERTY() class UMaterialInstanceDynamic* RingMat = nullptr;
 	bool bControlled = false;

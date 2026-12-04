@@ -47,9 +47,21 @@ struct FFootieTeamDef
 	// change kit, used when the shirts clash
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor AwayShirt = FLinearColor(0.02f, 0.02f, 0.02f);
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor AwayShorts = FLinearColor(0.02f, 0.02f, 0.02f);
+	// trim / pattern colour and shirt pattern: 0 plain, 1 stripes, 2 hoops, 3 halves, 4 sash
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Alt = FLinearColor(0.9f, 0.9f, 0.9f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor AwayAlt = FLinearColor(0.9f, 0.9f, 0.9f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Pattern = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Formation = TEXT("4-3-3");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Ovr = 80;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<FFootiePlayerData> Players;
+};
+
+// What a player wears (used to dress character appearances such as MetaHumans).
+struct FFootieKit
+{
+	FLinearColor Shirt = FLinearColor::White, Alt = FLinearColor::White, Shorts = FLinearColor::White;
+	FLinearColor Socks = FLinearColor::White, SockStripe = FLinearColor::Black, Boots = FLinearColor(0.02f, 0.02f, 0.02f), Gloves = FLinearColor(0.9f, 0.9f, 0.9f);
+	int32 Pattern = 0; bool bGloves = false;
 };
 
 // Menu navigation from the controller: one-shot presses.
