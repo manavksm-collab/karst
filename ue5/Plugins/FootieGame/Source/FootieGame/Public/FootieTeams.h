@@ -12,4 +12,6 @@ namespace FootieTeams
 	FOOTIEGAME_API FFootieTeamDef Get(int32 I);
 	// Swap Away into its change kit when its home shirt is too close to Home's.
 	FOOTIEGAME_API void ResolveKitClash(const FFootieTeamDef& Home, FFootieTeamDef& Away);
+	// Slot of a surname in the shirt-name atlas (T_KitNames, drawn by Tools/make_kit_textures.ps1), or -1.
+	FOOTIEGAME_API int32 NameSlot(const FString& Name);
 }

@@ -11,6 +11,7 @@
 #include "Animation/AnimSequenceBase.h"
 #include "Engine/SkinnedAsset.h"
 #include "ReferenceSkeleton.h"
+#include "Engine/Texture.h"
 
 namespace
 {
@@ -25,6 +26,19 @@ namespace
 		FTransform T = FTransform::Identity;
 		for (; I != INDEX_NONE; I = R.GetParentIndex(I)) T = T * R.GetRefBonePose()[I];
 		return FMath::Clamp(static_cast<float>(T.GetLocation().Z) / 169.75f, 0.85f, 1.15f);
+	}
+
+	// The candidate that stands out best against every one of the background colours (by perceived lightness).
+	FLinearColor Contrasting(std::initializer_list<FLinearColor> Background, std::initializer_list<FLinearColor> Candidates)
+	{
+		FLinearColor Best = FLinearColor::White; float BestScore = -1.f;
+		for (const FLinearColor& C : Candidates)
+		{
+			float Score = 1.f;
+			for (const FLinearColor& B : Background) Score = FMath::Min(Score, FMath::Abs(FMath::Sqrt(C.GetLuminance()) - FMath::Sqrt(B.GetLuminance())));
+			if (Score > BestScore + 0.02f) { BestScore = Score; Best = C; }
+		}
+		return Best;
 	}
 }
 
@@ -83,6 +97,28 @@ void AFootiePlayer::ApplyAppearance(UClass* AppearanceClass, const FFootieKit& K
 		for (const TCHAR* Param : { TEXT("C_color"), TEXT("diffuse_color_1"), TEXT("diffuse_color_2"), TEXT("B_diffuse_color_1"), TEXT("BaseColor"), TEXT("Tint"), TEXT("Color") })
 			MID->SetVectorParameterValue(Param, C);
 	};
+	// match-shirt fabric: a fine pinhole mesh with a soft sheen instead of the cotton tee's knit and fuzz
+	UTexture* JerseyMesh = LoadObject<UTexture>(nullptr, TEXT("/Game/Footie/Kits/T_JerseyMesh_N.T_JerseyMesh_N"));
+	auto SetFabric = [JerseyMesh](UMaterialInstanceDynamic* MID, bool bShorts)
+	{
+		if (JerseyMesh) MID->SetTextureParameterValue(TEXT("detailTex_normal"), JerseyMesh);
+		MID->SetScalarParameterValue(TEXT("DetailTex_UVTtiling"), 45.f);
+		MID->SetScalarParameterValue(TEXT("DetailTex_NormalStrength"), bShorts ? 0.5f : 1.f);
+		MID->SetScalarParameterValue(TEXT("detailColor_txOverlay"), 0.f);
+		MID->SetScalarParameterValue(TEXT("A_FuzzAmount"), bShorts ? 0.3f : 0.15f);
+		MID->SetScalarParameterValue(TEXT("pilling_diffuse_strength"), 0.f);
+		MID->SetScalarParameterValue(TEXT("RoughnessMap_MultValue"), 0.75f);
+		MID->SetScalarParameterValue(TEXT("SpecLow"), 0.3f); MID->SetScalarParameterValue(TEXT("specHigh"), 0.6f);
+	};
+	// printing colours: numbers, name and sponsor stand out against the shirt (both colours of a patterned one)
+	const FLinearColor White(0.9f, 0.9f, 0.9f), Black(0.012f, 0.012f, 0.014f);
+	const bool bTwoTone = Kit.Pattern > 0;
+	const FLinearColor Print = bTwoTone ? Contrasting({ Kit.Shirt, Kit.Alt }, { Black, White, Kit.Shorts })
+		: Contrasting({ Kit.Shirt }, { White, Black, Kit.Alt, Kit.Shorts });
+	const FLinearColor PrintOutline = bTwoTone ? Contrasting({ Print }, { White, Black }) : Kit.Shirt;
+	const FLinearColor Trim = FMath::Abs(Kit.Alt.GetLuminance() - Kit.Shirt.GetLuminance()) > 0.05f || bTwoTone ? Kit.Alt : Print;
+	const FLinearColor ShortsPrint = Contrasting({ Kit.Shorts }, { White, Black, Kit.Shirt, Kit.Alt });
+	const FLinearColor ShortsTrim = Contrasting({ Kit.Shorts }, { Kit.Shirt, Kit.Alt });
 	TArray<USkinnedMeshComponent*> Parts; Appearance->GetComponents<USkinnedMeshComponent>(Parts);
 	float Scale = 1.f;
 	for (const USkinnedMeshComponent* C : Parts) if (C->GetName().Contains(TEXT("Body"))) Scale = BodyScale(C);
@@ -120,12 +156,20 @@ void AFootiePlayer::ApplyAppearance(UClass* AppearanceClass, const FFootieKit& K
 			if (!MID) continue;
 			const bool bShorts = MatName.Contains(TEXT("Short")) || MatName.Contains(TEXT("short"));
 			SetKitColour(MID, bShorts ? Kit.Shorts : Kit.Shirt);
+			SetFabric(MID, bShorts);
 		}
-		if (Overlay && Kit.Pattern > 0)
+		// pattern, collar and cuffs, crest, sponsor, name and number, sleeve patches, shorts stripe and number
+		if (Overlay)
 		{
 			UMaterialInstanceDynamic* O = UMaterialInstanceDynamic::Create(Overlay, this);
 			O->SetScalarParameterValue(TEXT("Mode"), 1.f); O->SetScalarParameterValue(TEXT("Pattern"), (float)Kit.Pattern);
 			O->SetVectorParameterValue(TEXT("PatternColor"), Kit.Alt); O->SetScalarParameterValue(TEXT("Scale"), Scale);
+			O->SetVectorParameterValue(TEXT("TrimColor"), Trim); O->SetVectorParameterValue(TEXT("PrintColor"), Print);
+			O->SetVectorParameterValue(TEXT("PrintOutline"), PrintOutline);
+			O->SetVectorParameterValue(TEXT("ShortsPrint"), ShortsPrint); O->SetVectorParameterValue(TEXT("ShortsTrim"), ShortsTrim);
+			O->SetScalarParameterValue(TEXT("Number"), (float)FMath::Clamp(Kit.Number, 0, 99));
+			O->SetScalarParameterValue(TEXT("NameSlot"), (float)Kit.NameSlot);
+			O->SetScalarParameterValue(TEXT("Club"), (float)Kit.Club);
 			C->SetOverlayMaterial(O);
 		}
 	}

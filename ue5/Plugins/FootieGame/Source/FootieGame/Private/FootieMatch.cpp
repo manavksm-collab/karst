@@ -633,6 +633,7 @@ void AFootieMatch::SpawnTeams()
 					Kit.Socks = GK ? Shirt : (T.Def.Shirt.GetLuminance() > 0.6f ? T.Def.Shorts : T.Def.Shirt);
 					Kit.SockStripe = GK ? FLinearColor(0.03f, 0.03f, 0.03f) : (Kit.Socks.Equals(T.Def.Alt, 0.05f) ? T.Def.Shorts : T.Def.Alt);
 					Kit.Boots = (P->Data.Number % 3 == 0) ? FLinearColor(0.85f, 0.85f, 0.85f) : (P->Data.Number % 3 == 1 ? FLinearColor(0.02f, 0.02f, 0.02f) : T.Def.Alt * 0.8f);
+					Kit.Number = P->Data.Number; Kit.NameSlot = FootieTeams::NameSlot(P->Data.Name); Kit.Club = T.Def.Club;
 					Kit.bGloves = GK; Kit.Gloves = Side == 0 ? FLinearColor(0.9f, 0.9f, 0.9f) : FLinearColor(0.05f, 0.05f, 0.05f);
 					P->ApplyAppearance(Pool[K], Kit);
 				}

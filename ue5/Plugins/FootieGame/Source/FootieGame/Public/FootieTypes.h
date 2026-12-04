@@ -51,6 +51,8 @@ struct FFootieTeamDef
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Alt = FLinearColor(0.9f, 0.9f, 0.9f);
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor AwayAlt = FLinearColor(0.9f, 0.9f, 0.9f);
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Pattern = 0;
+	// catalogue club (picks the crest and shirt sponsor); -1 for a custom team: plain shirt front
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Club = -1;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Formation = TEXT("4-3-3");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Ovr = 80;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<FFootiePlayerData> Players;
@@ -62,6 +64,8 @@ struct FFootieKit
 	FLinearColor Shirt = FLinearColor::White, Alt = FLinearColor::White, Shorts = FLinearColor::White;
 	FLinearColor Socks = FLinearColor::White, SockStripe = FLinearColor::Black, Boots = FLinearColor(0.02f, 0.02f, 0.02f), Gloves = FLinearColor(0.9f, 0.9f, 0.9f);
 	int32 Pattern = 0; bool bGloves = false;
+	// shirt printing: number (0 = none), surname slot in the name atlas and club crest / sponsor (-1 = none)
+	int32 Number = 0, NameSlot = -1, Club = -1;
 };
 
 // Menu navigation from the controller: one-shot presses.

@@ -62,7 +62,7 @@ FFootieTeamDef FootieTeams::Get(int32 I)
 	FFootieTeamDef T;
 	T.Name = C.Name; T.Short = C.Short; T.Formation = C.Formation; T.Ovr = C.Ovr;
 	T.Shirt = Hex(C.Shirt); T.Shorts = Hex(C.Shorts); T.AwayShirt = Hex(C.AwayShirt); T.AwayShorts = Hex(C.AwayShorts);
-	T.Alt = Hex(C.Alt); T.AwayAlt = Hex(C.AwayAlt); T.Pattern = C.Pattern;
+	T.Alt = Hex(C.Alt); T.AwayAlt = Hex(C.AwayAlt); T.Pattern = C.Pattern; T.Club = ((I % Num()) + Num()) % Num();
 	const FString Form = C.Formation;
 	const FSlot* Slots = Form == TEXT("4-4-2") ? F442 : Form == TEXT("4-2-3-1") ? F4231 : F433;
 	FRandomStream R(C.Id[0] * 7919 + C.Id[2] * 31);
@@ -82,6 +82,12 @@ FFootieTeamDef FootieTeams::Get(int32 I)
 		T.Players.Add(D);
 	}
 	return T;
+}
+
+int32 FootieTeams::NameSlot(const FString& Name)
+{
+	for (int32 i = 0; i < UE_ARRAY_COUNT(Last); ++i) if (Name.Equals(Last[i], ESearchCase::IgnoreCase)) return i;
+	return INDEX_NONE;
 }
 
 void FootieTeams::ResolveKitClash(const FFootieTeamDef& Home, FFootieTeamDef& Away)
