@@ -19,6 +19,37 @@ namespace Footie
 UENUM(BlueprintType)
 enum class EFootieRole : uint8 { GK, CB, FB, DM, CM, WM, AM, W, ST };
 
+// Playing role: how a player moves when he is not on the ball (positioning, runs, how far he pushes on).
+UENUM(BlueprintType)
+enum class EFootiePlayRole : uint8
+{
+	None, Poacher, TargetForward, FalseNine, InsideForward, WideRunner, Playmaker, BoxToBox, Anchor,
+	Stopper, BallPlayingDefender, OverlappingBack, HoldingBack, SweeperKeeper, LineKeeper, Count
+};
+
+// Playstyles: signature abilities that change how a player's actions come off. A player has two to four;
+// an elite (+) playstyle is stronger. Effects are applied where the action happens (shot, pass, touch...).
+UENUM(BlueprintType)
+enum class EFootieStyle : uint8
+{
+	Curler, Rocket, Poacher, Trickster, Burst, Velvet, PressProof, Maestro, Pinger, Whip,
+	Anticipate, Slider, Interceptor, Bruiser, Engine, Aerial, Reflexes, Claimer, Count
+};
+
+// Team tactic: shapes the AI's choices on and off the ball.
+UENUM(BlueprintType)
+enum class EFootieTactic : uint8 { Balanced, Possession, Counter, Direct, WingPlay, HighPress, Count };
+
+namespace Footie
+{
+	FOOTIEGAME_API const TCHAR* StyleName(EFootieStyle S);
+	FOOTIEGAME_API const TCHAR* StyleShort(EFootieStyle S);
+	FOOTIEGAME_API const TCHAR* StyleDesc(EFootieStyle S);
+	FOOTIEGAME_API const TCHAR* RoleName(EFootiePlayRole R);
+	FOOTIEGAME_API const TCHAR* TacticName(EFootieTactic T);
+	FOOTIEGAME_API const TCHAR* PosName(EFootieRole R);
+}
+
 USTRUCT(BlueprintType)
 struct FFootiePlayerData
 {
@@ -34,6 +65,34 @@ struct FFootiePlayerData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Dribbling = 72;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Defending = 65;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Keeping = 20;
+	// physical duels and balance, and how sharply the player turns and gets up to speed
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Physical = 70;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Agility = 70;
+	// weaker foot, 1..5 stars, and which foot is the strong one
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 WeakFoot = 3;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bLeftFooted = false;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) EFootiePlayRole PlayRole = EFootiePlayRole::None;
+	// playstyles: bit (1 << EFootieStyle) set when the player has it, and in Elite when it is the + version
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Styles = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Elite = 0;
+	int32 Overall() const
+	{
+		float V;
+		switch (Role)
+		{
+		case EFootieRole::GK: V = Keeping * 0.8f + Physical * 0.1f + Passing * 0.1f; break;
+		case EFootieRole::CB: V = Defending * 0.55f + Physical * 0.25f + Pace * 0.1f + Passing * 0.1f; break;
+		case EFootieRole::FB: V = Defending * 0.35f + Pace * 0.3f + Passing * 0.2f + Dribbling * 0.15f; break;
+		case EFootieRole::DM: V = Defending * 0.4f + Passing * 0.35f + Physical * 0.25f; break;
+		case EFootieRole::CM: V = Passing * 0.4f + Dribbling * 0.25f + Defending * 0.15f + Shooting * 0.1f + Physical * 0.1f; break;
+		case EFootieRole::AM: V = Passing * 0.35f + Dribbling * 0.35f + Shooting * 0.3f; break;
+		case EFootieRole::ST: V = Shooting * 0.45f + Pace * 0.2f + Dribbling * 0.15f + Physical * 0.2f; break;
+		default: V = Pace * 0.3f + Dribbling * 0.35f + Passing * 0.2f + Shooting * 0.15f; break;
+		}
+		return FMath::Clamp(FMath::RoundToInt(V), 40, 99);
+	}
+	// 0 without the playstyle, 1 with it, 1.6 for the + version
+	float Style(EFootieStyle S) const { const int32 B = 1 << (int32)S; return (Styles & B) ? ((Elite & B) ? 1.6f : 1.f) : 0.f; }
 };
 
 USTRUCT(BlueprintType)
@@ -55,6 +114,9 @@ struct FFootieTeamDef
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Club = -1;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FString Formation = TEXT("4-3-3");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Ovr = 80;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) EFootieTactic Tactic = EFootieTactic::Balanced;
+	// substitutes (generated with the squad); used ones are moved out of the list
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<FFootiePlayerData> Bench;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<FFootiePlayerData> Players;
 };
 

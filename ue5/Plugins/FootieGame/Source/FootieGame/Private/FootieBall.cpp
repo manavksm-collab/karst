@@ -57,7 +57,16 @@ void AFootieBall::Integrate(FVector& P, FVector& V, FVector& W, float Dt, AFooti
 	if (P.Z < BallR)
 	{
 		P.Z = BallR;
-		if (V.Z < -1.2f) { V.Z = -V.Z * Restitution; V.X *= 0.86f; V.Y *= 0.86f; W *= 0.6f; }
+		if (V.Z < -1.2f)
+		{
+			// a hard landing gives back less, the grass grips and slows it, and spin bites:
+			// topspin kicks it on, backspin checks it up, sidespin kicks it sideways
+			const float E = FMath::Clamp(Restitution + 0.06f - 0.012f * -V.Z, 0.4f, Restitution + 0.06f);
+			V.Z = -V.Z * E;
+			const FVector Kick = FVector::CrossProduct(W, FVector(0, 0, 1)) * (BallR * 0.25f);
+			V.X = V.X * 0.84f - Kick.X; V.Y = V.Y * 0.84f - Kick.Y;
+			W *= 0.55f;
+		}
 		else V.Z = 0;
 	}
 	for (int32 S = -1; S <= 1; S += 2)

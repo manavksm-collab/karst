@@ -133,7 +133,8 @@ void AFootieMatch::BeginPlay()
 			CrowdAudio = UGameplayStatics::SpawnSound2D(this, S, 0.35f * Volume, 1.f, 0.f, nullptr, false, false);
 
 	Path.Reset();
-	if (bShowMenu && !bAutoplay) { State = EFootieState::Menu; StateTime = 0; MenuRow = 5; }
+	Career = FootieComp::Load();
+	if (bShowMenu && !bAutoplay) { State = EFootieState::Menu; StateTime = 0; MenuRow = MenuMenuIndex(MR_Go); }
 	else StartMatch();
 }
 
@@ -161,23 +162,82 @@ void AFootieMatch::StartMatch()
 	Clock = 0.f; Half = 1; Added = FMath::FRandRange(1.f, 3.f);
 	Frames.Reset(); AnimEvents.Reset(); RecordAcc = 0; LastShot = FShotInfo();
 	Lower.Reset(); LowerTime = 0; Banner.Reset(); BannerTime = 0; PanelRow = 0; Excite = 0.4f;
+	ShootRes[0].Reset(); ShootRes[1].Reset(); ShootWinner = -1; Potm.Reset(); CompResult.Reset(); LastPasser = nullptr; DuelTimer.Reset();
 	Kickoff(0);
+	Say(FString::Printf(TEXT("%s (%s) against %s (%s). We're under way!"), *Teams[0].Def.Name, Footie::TacticName(Teams[0].Def.Tactic),
+		*Teams[1].Def.Name, Footie::TacticName(Teams[1].Def.Tactic)), 5.f);
 	Flash(FString::Printf(TEXT("%s  v  %s"), *Teams[0].Def.Name, *Teams[1].Def.Name), 2.5f);
 }
 
-void AFootieMatch::RestartMatch() { StartMatch(); }
+void AFootieMatch::RestartMatch()
+{
+	if (Mode == EFootieMode::Exhibition) { Home = FootieTeams::Get(MenuHome); Away = FootieTeams::Get(MenuAway); FootieTeams::ResolveKitClash(Home, Away); if (MenuTactic >= 0) Home.Tactic = (EFootieTactic)MenuTactic; StartMatch(); }
+	else StartCompetitionMatch();
+}
+
+const TCHAR* AFootieMatch::AssistName(int32 I) { static const TCHAR* N[] = { TEXT("Assisted"), TEXT("Semi-assisted"), TEXT("Manual") }; return N[FMath::Clamp(I, 0, 2)]; }
+
+void AFootieMatch::StartCompetitionMatch()
+{
+	if (!Career) Career = FootieComp::Load();
+	if (Mode == EFootieMode::League)
+	{
+		if (!Career->bLeagueActive || FootieComp::NextUserFixture(Career) == INDEX_NONE) { if (Career->Fixtures.Num()) Career->Season++; FootieComp::NewLeague(Career, MenuHome); }
+		CompFixture = FootieComp::NextUserFixture(Career);
+		const FFootieFixture& F = Career->Fixtures[CompFixture];
+		Home = FootieTeams::Get(F.Home); Away = FootieTeams::Get(F.Away);
+		UserTeam = F.Home == Career->UserClub ? 0 : 1;
+	}
+	else
+	{
+		if (!Career->bCupActive || FootieComp::CupOpponent(Career) == INDEX_NONE) FootieComp::NewCup(Career, MenuHome);
+		Home = FootieTeams::Get(Career->UserClub); Away = FootieTeams::Get(FootieComp::CupOpponent(Career));
+		UserTeam = 0;
+	}
+	FootieTeams::ResolveKitClash(Home, Away);
+	if (MenuTactic >= 0) (UserTeam == 0 ? Home : Away).Tactic = (EFootieTactic)MenuTactic;
+	FootieComp::Save(Career);
+	StartMatch();
+}
+
+void AFootieMatch::RecordResult()
+{
+	if (!Career || Mode == EFootieMode::Exhibition) return;
+	const int32 U = UserTeam, O = 1 - UserTeam;
+	if (Mode == EFootieMode::League && CompFixture != INDEX_NONE)
+	{
+		FootieComp::RecordLeague(Career, CompFixture, Teams[0].Score, Teams[1].Score);
+		CompFixture = INDEX_NONE;
+		const TArray<FFootieTableRow> Tb = FootieComp::Table(Career);
+		int32 Pos = 0; for (int32 i = 0; i < Tb.Num(); ++i) if (Tb[i].Club == Career->UserClub) Pos = i;
+		static const TCHAR* Ord[] = { TEXT("1st"), TEXT("2nd"), TEXT("3rd"), TEXT("4th"), TEXT("5th"), TEXT("6th") };
+		const bool bDone = FootieComp::NextUserFixture(Career) == INDEX_NONE;
+		CompResult = bDone ? (Pos == 0 ? FString(TEXT("CHAMPIONS! The league title is yours.")) : FString::Printf(TEXT("Season over: finished %s."), Ord[FMath::Min(Pos, 5)]))
+			: FString::Printf(TEXT("League: %s with %d points"), Ord[FMath::Min(Pos, 5)], Tb[Pos].Pts());
+	}
+	else if (Mode == EFootieMode::Cup)
+	{
+		const bool bWon = Teams[U].Score > Teams[O].Score || (Teams[U].Score == Teams[O].Score && ShootWinner == U);
+		const int32 Stage = Career->CupStage;
+		FootieComp::RecordCup(Career, bWon, FString::Printf(TEXT("%s %d - %d %s%s"), *Teams[0].Def.Short, Teams[0].Score, Teams[1].Score, *Teams[1].Def.Short,
+			ShootWinner >= 0 ? *FString::Printf(TEXT(" (%s on pens)"), *Teams[ShootWinner].Def.Short) : TEXT("")));
+		CompResult = !bWon ? FString(TEXT("Knocked out of the cup.")) : Stage == 0 ? FString(TEXT("Through to the cup final!")) : FString(TEXT("CUP WINNERS!"));
+	}
+	FootieComp::Save(Career);
+}
 
 void AFootieMatch::QuitToMenu()
 {
 	if (State == EFootieState::Replay) UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
 	DestroyTeams();
 	if (Ball) Ball->Place(0, 0);
-	State = EFootieState::Menu; StateTime = 0; MenuRow = 5; Banner.Reset(); Lower.Reset();
+	State = EFootieState::Menu; StateTime = 0; MenuRow = FMath::Max(0, MenuRows().IndexOfByKey((int32)MR_Go)); Banner.Reset(); Lower.Reset();
 }
 
 TArray<FString> AFootieMatch::PanelOptions() const
 {
 	if (State == EFootieState::HalfTime) return { TEXT("Second half"), TEXT("Quit to menu") };
+	if (State == EFootieState::FullTime && Mode != EFootieMode::Exhibition) return { TEXT("Continue"), TEXT("Quit game") };
 	if (State == EFootieState::FullTime) return { TEXT("Rematch"), TEXT("New match"), TEXT("Quit game") };
 	return {};
 }
@@ -193,6 +253,7 @@ void AFootieMatch::MenuInput(const FFootieMenuInput& In)
 		if (!In.bConfirm) return;
 		APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
 		if (State == EFootieState::HalfTime) { if (PanelRow == 0) SecondHalf(); else QuitToMenu(); }
+		else if (Mode != EFootieMode::Exhibition) { if (PanelRow == 0) QuitToMenu(); else UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false); }
 		else if (PanelRow == 0) RestartMatch();
 		else if (PanelRow == 1) QuitToMenu();
 		else UKismetSystemLibrary::QuitGame(this, PC, EQuitPreference::Quit, false);
@@ -200,30 +261,85 @@ void AFootieMatch::MenuInput(const FFootieMenuInput& In)
 		return;
 	}
 	if (State != EFootieState::Menu) return;
-	MenuRow = (MenuRow + In.Up + NumMenuRows) % NumMenuRows;
+	if (bShowSquad)
+	{
+		// the squad sheet: left / right flips between the two clubs, anything else closes it
+		if (In.Side) SquadSide = 1 - SquadSide;
+		if (In.bConfirm || In.bBack || In.Up) bShowSquad = false;
+		return;
+	}
+	const TArray<int32> Rows = MenuRows();
+	MenuRow = (FMath::Clamp(MenuRow, 0, Rows.Num() - 1) + In.Up + Rows.Num()) % Rows.Num();
+	const int32 Row = Rows[MenuRow];
 	const int32 NC = FootieTeams::Num();
+	const bool bExh = MenuMode == EFootieMode::Exhibition;
 	if (In.Side)
 	{
-		switch (MenuRow)
+		switch (Row)
 		{
-		case 0: do MenuHome = (MenuHome + In.Side + NC) % NC; while (MenuHome == MenuAway); break;
-		case 1: do MenuAway = (MenuAway + In.Side + NC) % NC; while (MenuAway == MenuHome); break;
-		case 2: MenuDiff = (MenuDiff + In.Side + 3) % 3; break;
-		case 3: MenuLen = (MenuLen + In.Side + 5) % 5; break;
-		case 4: bMenuWatch = !bMenuWatch; break;
+		case MR_Mode: MenuMode = (EFootieMode)(((int32)MenuMode + In.Side + (int32)EFootieMode::Count) % (int32)EFootieMode::Count); MenuRow = MenuMenuIndex(MR_Mode); break;
+		case MR_Home: do MenuHome = (MenuHome + In.Side + NC) % NC; while (bExh && MenuHome == MenuAway); break;
+		case MR_Away: do MenuAway = (MenuAway + In.Side + NC) % NC; while (MenuAway == MenuHome); break;
+		case MR_Tactic: MenuTactic = (MenuTactic + 1 + In.Side + (int32)EFootieTactic::Count + 1) % ((int32)EFootieTactic::Count + 1) - 1; break;
+		case MR_Diff: MenuDiff = (MenuDiff + In.Side + 3) % 3; break;
+		case MR_Len: MenuLen = (MenuLen + In.Side + 5) % 5; break;
+		case MR_Assist: PassAssist = (PassAssist + In.Side + 3) % 3; break;
+		case MR_Watch: bMenuWatch = !bMenuWatch; break;
 		default: break;
 		}
 	}
-	if (In.bConfirm)
+	if (!In.bConfirm) return;
+	static const float Diffs[] = { 0.35f, 0.6f, 0.88f };
+	switch (Row)
 	{
-		if (MenuRow == 6) { UKismetSystemLibrary::QuitGame(this, UGameplayStatics::GetPlayerController(this, 0), EQuitPreference::Quit, false); return; }
-		if (MenuRow < 5) { MenuRow = 5; return; }
-		Home = FootieTeams::Get(MenuHome); Away = FootieTeams::Get(MenuAway); FootieTeams::ResolveKitClash(Home, Away);
-		static const float Diffs[] = { 0.35f, 0.6f, 0.88f };
-		Difficulty = Diffs[MenuDiff]; MatchMinutes = LenMinutes(MenuLen); bAutoplay = bMenuWatch;
-		StartMatch();
+	case MR_Quit: UKismetSystemLibrary::QuitGame(this, UGameplayStatics::GetPlayerController(this, 0), EQuitPreference::Quit, false); return;
+	case MR_Squad: bShowSquad = true; SquadSide = 0; return;
+	case MR_Reset:
+		if (!Career) Career = FootieComp::Load();
+		if (MenuMode == EFootieMode::League) { if (Career->Fixtures.Num()) Career->Season++; FootieComp::NewLeague(Career, MenuHome); } else FootieComp::NewCup(Career, MenuHome);
+		FootieComp::Save(Career); return;
+	case MR_Go:
+		Difficulty = Diffs[MenuDiff]; MatchMinutes = LenMinutes(MenuLen); bAutoplay = bMenuWatch; Mode = MenuMode;
+		if (Mode == EFootieMode::Exhibition) { UserTeam = 0; CompFixture = INDEX_NONE; Home = FootieTeams::Get(MenuHome); Away = FootieTeams::Get(MenuAway); FootieTeams::ResolveKitClash(Home, Away);
+			if (MenuTactic >= 0) Home.Tactic = (EFootieTactic)MenuTactic; StartMatch(); }
+		else StartCompetitionMatch();
+		return;
+	default: MenuRow = MenuMenuIndex(MR_Go); return;
 	}
 }
+
+TArray<int32> AFootieMatch::MenuRows() const
+{
+	if (MenuMode == EFootieMode::Exhibition) return { MR_Mode, MR_Home, MR_Away, MR_Tactic, MR_Diff, MR_Len, MR_Assist, MR_Watch, MR_Squad, MR_Go, MR_Quit };
+	return { MR_Mode, MR_Home, MR_Tactic, MR_Diff, MR_Len, MR_Assist, MR_Watch, MR_Squad, MR_Go, MR_Reset, MR_Quit };
+}
+
+FString AFootieMatch::MenuValue(int32 Row) const
+{
+	static const TCHAR* ModeN[] = { TEXT("Exhibition"), TEXT("League season"), TEXT("Cup") };
+	const FFootieTeamDef H = FootieTeams::Get(MenuHome), A = FootieTeams::Get(MenuAway);
+	switch (Row)
+	{
+	case MR_Mode: return ModeN[(int32)MenuMode];
+	case MR_Home:
+	{
+		FString V = FString::Printf(TEXT("%s   (%s, OVR %d)"), *H.Name, *H.Formation, H.Ovr);
+		const bool bActive = Career && ((MenuMode == EFootieMode::League && Career->bLeagueActive) || (MenuMode == EFootieMode::Cup && Career->bCupActive));
+		if (MenuMode != EFootieMode::Exhibition && bActive && Career->UserClub != MenuHome) V += TEXT("   (new season / cup to switch)");
+		return V;
+	}
+	case MR_Away: return FString::Printf(TEXT("%s   (%s, OVR %d)"), *A.Name, *A.Formation, A.Ovr);
+	case MR_Tactic: return MenuTactic < 0 ? FString::Printf(TEXT("Club default (%s)"), Footie::TacticName(H.Tactic)) : FString(Footie::TacticName((EFootieTactic)MenuTactic));
+	case MR_Diff: return DiffName(MenuDiff);
+	case MR_Len: return FString::Printf(TEXT("%d min"), LenMinutes(MenuLen));
+	case MR_Assist: return AssistName(PassAssist);
+	case MR_Watch: return bMenuWatch ? TEXT("Watch: CPU vs CPU") : TEXT("Play");
+	case MR_Squad: return TEXT("View squads, roles and playstyles");
+	default: return TEXT("");
+	}
+}
+
+int32 AFootieMatch::MenuMenuIndex(int32 Row) const { return FMath::Max(0, MenuRows().IndexOfByKey(Row)); }
 
 void AFootieMatch::PlacePitch()
 {
@@ -632,9 +748,9 @@ void AFootieMatch::SpawnTeams()
 		Out.Sort([](const UClass& X, const UClass& Y) { return X.GetName() < Y.GetName(); });
 		return Out;
 	};
-	const TArray<UClass*> OutfieldLooks = FindAppearances(PlayerAppearanceFolder.Path), KeeperLooks = FindAppearances(KeeperAppearanceFolder.Path);
+	OutfieldLooks = FindAppearances(PlayerAppearanceFolder.Path); KeeperLooks = FindAppearances(KeeperAppearanceFolder.Path);
 	if (OutfieldLooks.Num()) UE_LOG(LogTemp, Log, TEXT("Footie: %d player and %d keeper appearances"), OutfieldLooks.Num(), KeeperLooks.Num());
-	int32 LookCursor = 0;
+	LookCursor = 0;
 	const FFootieTeamDef* Defs[2] = { &Home, &Away };
 	for (int32 Side = 0; Side < 2; ++Side)
 	{
@@ -656,24 +772,7 @@ void AFootieMatch::SpawnTeams()
 			const bool GK = D.Role == EFootieRole::GK;
 			const FLinearColor Shirt = GK ? (Side == 0 ? FLinearColor(0.1f, 0.7f, 0.15f) : FLinearColor(1.f, 0.4f, 0.f)) : T.Def.Shirt;
 			P->SetTeamLook(Shirt, T.Def.Shorts, Side == UserTeam ? FLinearColor(1.f, 0.78f, 0.1f) : FLinearColor(0.9f, 0.1f, 0.12f));
-			{
-				// spread the faces over both squads; keepers use keeper looks when there are any
-				const TArray<UClass*>& Pool = (GK && KeeperLooks.Num()) ? KeeperLooks : OutfieldLooks;
-				if (Pool.Num())
-				{
-					const int32 K = GK && KeeperLooks.Num() ? Side % Pool.Num() : (LookCursor++ * 7 + Side * 3) % Pool.Num();
-					FFootieKit Kit;
-					Kit.Shirt = Shirt; Kit.Alt = GK ? Shirt * 0.4f : T.Def.Alt; Kit.Pattern = GK ? 0 : T.Def.Pattern;
-					Kit.Shorts = GK ? FLinearColor(0.03f, 0.03f, 0.03f) : T.Def.Shorts;
-					// socks in the shirt colour (or the shorts colour when the shirt is very light), trimmed in the other
-					Kit.Socks = GK ? Shirt : (T.Def.Shirt.GetLuminance() > 0.6f ? T.Def.Shorts : T.Def.Shirt);
-					Kit.SockStripe = GK ? FLinearColor(0.03f, 0.03f, 0.03f) : (Kit.Socks.Equals(T.Def.Alt, 0.05f) ? T.Def.Shorts : T.Def.Alt);
-					Kit.Boots = (P->Data.Number % 3 == 0) ? FLinearColor(0.85f, 0.85f, 0.85f) : (P->Data.Number % 3 == 1 ? FLinearColor(0.02f, 0.02f, 0.02f) : T.Def.Alt * 0.8f);
-					Kit.Number = P->Data.Number; Kit.NameSlot = FootieTeams::NameSlot(P->Data.Name); Kit.Club = T.Def.Club;
-					Kit.bGloves = GK; Kit.Gloves = Side == 0 ? FLinearColor(0.9f, 0.9f, 0.9f) : FLinearColor(0.05f, 0.05f, 0.05f);
-					P->ApplyAppearance(Pool[K], Kit);
-				}
-			}
+			Dress(P, Side, false);
 			T.Players.Add(P);
 		}
 	}
@@ -687,6 +786,8 @@ void AFootieMatch::Tick(float Dt)
 	BannerTime = FMath::Max(0.f, BannerTime - Dt);
 	LowerTime = FMath::Max(0.f, LowerTime - Dt);
 	SkillTextTime = FMath::Max(0.f, SkillTextTime - Dt);
+	StyleTextTime = FMath::Max(0.f, StyleTextTime - Dt);
+	CaptionTime = FMath::Max(0.f, CaptionTime - Dt);
 	UpdateCrowd(Dt);
 	UpdateBoards(Dt);
 	if (State == EFootieState::Menu)
@@ -765,7 +866,7 @@ void AFootieMatch::Step(float Dt)
 		if (StateTime > (bGoalReplays ? 3.6f : 5.5f)) Kickoff(1 - LastScorerTeam);
 		break;
 	case EFootieState::HalfTime: if (bAutoplay && StateTime > 6.f) SecondHalf(); break;
-	case EFootieState::FullTime: if (bAutoplay && StateTime > 14.f) { RestartMatch(); return; } break;
+	case EFootieState::FullTime: if (bAutoplay && StateTime > 14.f) { if (Mode == EFootieMode::Exhibition) RestartMatch(); else QuitToMenu(); return; } break;
 	case EFootieState::Stopped: for (AFootiePlayer* P : AllPlayers()) P->WantVel *= 0.9f; break;
 	default: break;
 	}
@@ -783,7 +884,16 @@ void AFootieMatch::Step(float Dt)
 	if (State == EFootieState::Play) StepSkills(Dt);
 	if (Ball->Holder) Dribble(Ball->Holder, Dt);
 	else if (State != EFootieState::Restart) Ball->Step(Dt);
-	if (State == EFootieState::Play) { Saves(); Blocks(); Acquire(); Headers(); Rules(); }
+	if (State == EFootieState::Play) { Duels(Dt); Saves(); Blocks(); Acquire(); Headers(); Rules(); }
+	if (State == EFootieState::Shootout) ShootoutStep(Dt);
+	// substitutions at a stoppage in the second half, for tired legs (and a chasing side goes direct late on)
+	if (State == EFootieState::Restart && StateTime <= Dt * 1.5f && Clock > 58.f)
+		for (int32 t = 0; t < 2; ++t)
+		{
+			AutoSubs(t, false);
+			if (Clock > 72.f && (t != UserTeam || bAutoplay) && Teams[t].Score < Teams[1 - t].Score && Teams[t].Def.Tactic != EFootieTactic::Direct)
+			{ Teams[t].Def.Tactic = EFootieTactic::Direct; Say(FString::Printf(TEXT("%s go direct, chasing the game."), *Teams[t].Def.Name)); }
+		}
 	BallEvents();
 	Ball->bHitPost = false; Ball->bHitNet = false;
 }
@@ -988,6 +1098,34 @@ FVector2D AFootieMatch::Anchor(const FFootieTeam& T, AFootiePlayer* P, int32 Pha
 	if (Phase == 1) { X = X * 0.92f + 0.07f + Shift * 0.95f + (F.Role == EFootieRole::FB ? 0.1f : 0) + (Att ? 0.04f : 0); if (F.Role == EFootieRole::CB) X = FMath::Min(X, 0.52f); Z = Z * 1.02f + Bz * 0.12f; }
 	else if (Phase == 2) { X = X * 0.82f + Shift * 0.9f - 0.03f + (Att ? 0.05f : 0); Z = Z * 0.72f + Bz * 0.3f; }
 	else { X = X * 0.88f + Shift * 0.92f; Z = Z * 0.86f + Bz * 0.2f; }
+	// playing role: where this player likes to be
+	using PR = EFootiePlayRole;
+	switch (F.PlayRole)
+	{
+	case PR::Poacher: if (Phase != 2) { X += 0.05f; Z *= 0.6f; } break;
+	case PR::TargetForward: Z *= 0.5f; if (Phase == 1) X -= 0.02f; break;
+	case PR::FalseNine: if (Phase == 1) X -= 0.09f; break;
+	case PR::InsideForward: if (Phase == 1) { Z *= 0.62f; X += 0.03f; } break;
+	case PR::WideRunner: if (Phase == 1) { Z = (Z < 0 ? -1.f : 1.f) * FMath::Max(FMath::Abs(Z) * 1.12f, 0.85f); X += 0.04f; } break;
+	case PR::Playmaker: if (Phase == 1) { X -= 0.04f; Z *= 0.75f; } break;
+	case PR::BoxToBox: if (Phase == 1) X += 0.07f; else if (Phase == 2) X -= 0.03f; break;
+	case PR::Anchor: X = FMath::Min(X, Phase == 1 ? 0.45f : 0.36f); Z *= 0.6f; break;
+	case PR::Stopper: if (Phase == 2) X += 0.03f; break;
+	case PR::OverlappingBack: if (Phase == 1) { X += 0.09f; Z *= 1.08f; } break;
+	case PR::HoldingBack: if (Phase == 1) X -= 0.07f; break;
+	default: break;
+	}
+	// team tactic: the shape of the whole side
+	switch (T.Def.Tactic)
+	{
+	case EFootieTactic::Possession: if (Phase == 1) { Z *= 0.94f; X -= 0.02f; } break;
+	case EFootieTactic::Counter: if (Phase == 2) X -= 0.05f; if (Phase == 1 && Att) X += 0.04f; break;
+	case EFootieTactic::Direct: if (Att) X += 0.03f; break;
+	case EFootieTactic::WingPlay: if (Phase == 1 && (F.Role == EFootieRole::W || F.Role == EFootieRole::WM || F.Role == EFootieRole::FB)) Z *= 1.1f; break;
+	case EFootieTactic::HighPress: if (Phase == 2) X += 0.07f; break;
+	default: break;
+	}
+	Z = FMath::Clamp(Z, -1.05f, 1.05f);
 	X = FMath::Clamp(X, 0.05f, 0.93f);
 	if (Phase != 2 && !Def) X = FMath::Min(X, OffsideLine(T) - 0.006f);
 	return FVector2D(FromProg(T, X), FMath::Clamp(T.Dir * Z * HalfW, -HalfW + 1.5f, HalfW - 1.5f));
@@ -1070,7 +1208,7 @@ void AFootieMatch::TeamThink(FFootieTeam& T)
 		TArray<AFootiePlayer*> C; for (AFootiePlayer* P : T.Players) if (!P->IsGK() && P->CanAct()) C.Add(P);
 		C.Sort([&](const AFootiePlayer& A, const AFootiePlayer& B) { return FVector2D::Distance(A.Pos, H->Pos) < FVector2D::Distance(B.Pos, H->Pos); });
 		if (C.Num() > 0 && Jobs.Num() == 0) Jobs.Add(C[0], 2);
-		if (C.Num() > 1 && (Difficulty > 0.55f || T.bCallPress)) Jobs.Add(C[1], T.bCallPress ? 6 : 3);
+		if (C.Num() > 1 && (Difficulty > 0.55f || T.bCallPress || T.Def.Tactic == EFootieTactic::HighPress)) Jobs.Add(C[1], T.bCallPress || T.Def.Tactic == EFootieTactic::HighPress ? 6 : 3);
 	}
 	if (Phase == 1)
 	{
@@ -1215,6 +1353,19 @@ void AFootieMatch::CarrierThink(AFootiePlayer* P, float Dt)
 		Opts.Add({ 3, nullptr, FVector2D(G.X - T.Dir * Rnd(5, 11), Rnd(-5, 5)), 0.55f + InBox * 0.12f });
 	}
 	Opts.Add({ 5, nullptr, G, (Space > 14 ? 0.72f : Space > 7 ? 0.45f : ND > 4 ? 0.25f : 0.05f) + (MyProg < 0.75f ? 0.08f : 0) });
+	// the team's tactic and the player's role tilt the choice
+	const EFootieTactic Tac = T.Def.Tactic;
+	for (FOpt& O : Opts)
+		switch (O.Type)
+		{
+		case 0: O.V += (P->Data.PlayRole == EFootiePlayRole::Poacher && DG < 16 ? 0.12f : 0.f) + (DG > 18 ? 0.05f * (Sty(P, EFootieStyle::Rocket) + Sty(P, EFootieStyle::Curler)) : 0.f); break;
+		case 1: O.V += Tac == EFootieTactic::Possession ? 0.15f : Tac == EFootieTactic::Direct ? -0.1f : 0.f; if (P->Data.PlayRole == EFootiePlayRole::TargetForward) O.V += 0.08f; break;
+		case 2: O.V += (Tac == EFootieTactic::Counter ? 0.15f : Tac == EFootieTactic::Direct ? 0.1f : 0.f) + (P->Data.PlayRole == EFootiePlayRole::Playmaker ? 0.1f : 0.f); break;
+		case 3: O.V += Tac == EFootieTactic::WingPlay ? 0.25f : 0.f; break;
+		case 4: O.V += Tac == EFootieTactic::Direct ? 0.3f : Tac == EFootieTactic::Possession ? -0.25f : Tac == EFootieTactic::Counter ? 0.1f : 0.f; break;
+		case 5: O.V += (P->Data.PlayRole == EFootiePlayRole::InsideForward || P->Data.PlayRole == EFootiePlayRole::WideRunner ? 0.08f : 0.f) + 0.05f * Sty(P, EFootieStyle::Trickster); break;
+		default: break;
+		}
 	const float Noise = 0.08f + (1 - Difficulty) * 0.15f;
 	for (FOpt& O : Opts) O.V += Rnd(-0.5f, 0.5f) * Noise;
 	Opts.Sort([](const FOpt& A, const FOpt& B) { return A.V > B.V; });
@@ -1249,7 +1400,7 @@ void AFootieMatch::KeeperThink(FFootieTeam& T, AFootiePlayer* GK, float Dt)
 			{
 				if (i / 30.f < 1.4f && FMath::Abs(Path[i].Y) < GoalHalfW + 0.6f && Path[i].Z < GoalH + 0.5f)
 				{
-					GK->bSaveDecided = true; GK->ReactTimer = 0.08f + (1 - Difficulty) * 0.22f * (1 - GK->Data.Keeping / 120.f);
+					GK->bSaveDecided = true; GK->ReactTimer = (0.08f + (1 - Difficulty) * 0.22f * (1 - GK->Data.Keeping / 120.f)) * (1.f - 0.25f * Sty(GK, EFootieStyle::Reflexes));
 					GK->SaveTarget = Path[i]; GK->SaveTime = i / 30.f;
 				}
 				break;
@@ -1264,6 +1415,7 @@ void AFootieMatch::KeeperThink(FFootieTeam& T, AFootiePlayer* GK, float Dt)
 			const float Skill = GK->Data.Keeping / 100.f * (0.6f + 0.35f * Difficulty);
 			float PSave = FMath::Clamp(1.25f * Skill - Reach / 5.2f * (Spd / 26.f) - FMath::Max(0.f, GK->SaveTarget.Z - 1.8f) * 0.3f - (Spd > 28 ? 0.15f : 0), 0.05f, 0.96f);
 			if (Reach < 0.9f && GK->SaveTarget.Z < 1.9f) PSave = FMath::Min(0.97f, PSave + 0.3f);
+			PSave = FMath::Min(0.97f, PSave + 0.08f * Sty(GK, EFootieStyle::Reflexes));
 			GK->SaveWill = FMath::FRand() < PSave ? 1 : 0;
 			if (Reach > 0.8f) GK->StartDive(FMath::Sign(Lat), FMath::Clamp(GK->SaveTarget.Z / 2.4f, 0.f, 1.f));
 			GK->ReactTimer = -1.f; GK->SaveWindow = 1.2f;
@@ -1272,7 +1424,8 @@ void AFootieMatch::KeeperThink(FFootieTeam& T, AFootiePlayer* GK, float Dt)
 		return;
 	}
 	const FVector2D Gp(GX, 0), Bp = XY(Ball->Pos); const float D = FVector2D::Distance(Bp, Gp);
-	FVector2D Target = Gp + (Bp - Gp).GetSafeNormal() * FMath::Clamp(D * 0.12f, 0.8f, 5.5f);
+	const float OffLine = GK->Data.PlayRole == EFootiePlayRole::SweeperKeeper ? 8.5f : GK->Data.PlayRole == EFootiePlayRole::LineKeeper ? 3.f : 5.5f;
+	FVector2D Target = Gp + (Bp - Gp).GetSafeNormal() * FMath::Clamp(D * 0.12f, 0.8f, OffLine);
 	if (!Ball->Holder && Path.Num())
 	{
 		FVector2D At; const float Tm = InterceptTime(GK, At, 2.4f);
@@ -1291,24 +1444,41 @@ void AFootieMatch::Dribble(AFootiePlayer* O, float Dt)
 	const FVector2D F = O->Forward(); const float Sp = O->Speed();
 	if (O->bHolding) { Ball->Pos = FVector(O->Pos.X + F.X * 0.32f, O->Pos.Y + F.Y * 0.32f, 1.05f); Ball->Vel = FVector(O->Vel.X, O->Vel.Y, 0); return; }
 	const bool bSkill = O->SkillTimer > 0.f;
-	const FVector2D Target = O->Pos + (bSkill ? O->SkillDir * (0.36f + Sp * 0.035f) : F * (0.38f + Sp * 0.045f));
+	const float Drib = O->Data.Dribbling / 100.f;
+	// shielding: with a challenger close and no sprint, the ball is kept on the far side of the body
+	FVector2D Shield = FVector2D::ZeroVector; float ND = 99.f;
+	for (AFootiePlayer* D : Teams[1 - O->Team].Players)
+	{
+		const float Dd = FVector2D::Distance(D->Pos, O->Pos);
+		if (Dd < ND) { ND = Dd; Shield = (O->Pos - D->Pos).GetSafeNormal(); }
+	}
+	const bool bShield = ND < 1.8f && !O->bSprinting && !bSkill;
+	FVector2D Target = O->Pos + (bSkill ? O->SkillDir * (0.36f + Sp * 0.035f) : F * (0.38f + Sp * 0.045f));
+	if (bShield) Target += Shield * (0.12f + 0.1f * Drib + 0.06f * Sty(O, EFootieStyle::PressProof));
 	O->TouchTimer -= Dt;
 	if (O->bKicking || Sp < 2.2f || bSkill)
 	{
-		const float K = O->bKicking || bSkill ? 14.f : 9.f;
+		// close control: the better the dribbler, the tighter the ball sticks
+		const float K = O->bKicking || bSkill ? 14.f : FMath::Lerp(7.f, 12.5f, Drib);
 		Ball->Vel = FVector((Target.X - Ball->Pos.X) * K + O->Vel.X * 0.8f, (Target.Y - Ball->Pos.Y) * K + O->Vel.Y * 0.8f, 0);
 		Ball->Pos += Ball->Vel * Dt; Ball->Pos.Z = BallR;
 	}
 	else
 	{
 		const FVector2D Rel = XY(Ball->Pos) - O->Pos; const float Ahead = FVector2D::DotProduct(Rel, F), Lat = Rel.X * F.Y - Rel.Y * F.X;
-		if (O->TouchTimer <= 0 && (Ahead < 0.42f + Sp * 0.04f || FMath::Abs(Lat) > 0.45f))
+		const FVector2D Want = O->WantVel.SizeSquared() > 0.1f ? O->WantVel.GetSafeNormal() : F;
+		// a change of direction is answered with a touch straight away, not on the next stride
+		const FVector2D BallDir = FVector2D(Ball->Vel.X, Ball->Vel.Y).GetSafeNormal();
+		if (FVector2D::DotProduct(BallDir, Want) < 0.6f) O->TouchTimer = FMath::Min(O->TouchTimer, 0.04f + (1 - Drib) * 0.08f);
+		if (O->TouchTimer <= 0 && (Ahead < 0.42f + Sp * 0.04f || FMath::Abs(Lat) > 0.45f || FVector2D::DotProduct(BallDir, Want) < 0.6f))
 		{
-			const FVector2D Want = O->WantVel.SizeSquared() > 0.1f ? O->WantVel.GetSafeNormal() : F;
-			const FVector2D D = (F + Want).GetSafeNormal();
+			const FVector2D D = (F + Want * 1.4f).GetSafeNormal();
 			const float T = FMath::Clamp(0.48f - O->Data.Dribbling / 380.f, 0.2f, 0.42f) * (O->bSprinting ? 1.3f : 1.f);
-			const float AheadWant = (O->bSprinting ? 1.3f : 0.75f) + (1 - O->Data.Dribbling / 100.f) * 0.4f;
-			const float V = FMath::Clamp(Sp + (AheadWant - FMath::Max(0.f, Ahead)) / T + 0.95f * T * 0.5f, Sp * 0.95f, Sp * 1.45f + 1);
+			const float AheadWant = (O->bSprinting ? 1.3f : 0.75f) + (1 - Drib) * 0.4f;
+			float V = FMath::Clamp(Sp + (AheadWant - FMath::Max(0.f, Ahead)) / T + 0.95f * T * 0.5f, Sp * 0.95f, Sp * 1.45f + 1);
+			// heavy touch: knocking it too far at full tilt, more likely for poor dribblers and under pressure
+			const float PHeavy = O->bSprinting ? FMath::Clamp((0.72f - Drib) * 0.55f + (ND < 3.f ? 0.08f : 0.f), 0.f, 0.3f) * (1.f - 0.5f * Sty(O, EFootieStyle::Velvet)) : 0.f;
+			if (FMath::FRand() < PHeavy * T * 2.f) V *= FMath::FRandRange(1.25f, 1.55f);
 			Ball->Vel = FVector(D.X * V, D.Y * V, 0); Ball->Pos.Z = BallR; O->TouchTimer = T;
 		}
 		Ball->Step(Dt);
@@ -1320,39 +1490,70 @@ void AFootieMatch::Acquire()
 {
 	if (Ball->Holder) return;
 	AFootiePlayer* Best = nullptr; float BD = 1e9f; bool bHands = false;
+	const bool bPassAir = PassInfo.Team >= 0;
 	for (AFootiePlayer* P : AllPlayers())
 	{
 		if (P->Cooldown > 0 || P->Stun > 0.6f || (P->bKicking && P->PendingHit)) continue;
 		const bool Hands = P->IsGK() && InOwnBox(Teams[P->Team], P->Pos) && !(P->SaveWindow > 0 && P->SaveWill == 0);
 		const FVector2D Fp = P->Pos + P->Forward() * 0.3f; const float D = FVector2D::Distance(XY(Ball->Pos), Fp);
-		const float ReachH = Hands ? 2.5f : (Ball->Vel.Size() < 14 ? 1.25f : 0.75f), ReachD = Hands ? 1.1f : 0.72f;
+		// interceptors stretch further for a pass meant for someone else
+		const float Stretch = bPassAir && PassInfo.Team != P->Team ? 1.f + 0.28f * Sty(P, EFootieStyle::Interceptor) : 1.f;
+		const float ReachH = Hands ? 2.5f + 0.25f * Sty(P, EFootieStyle::Claimer) : (Ball->Vel.Size() < 14 ? 1.25f : 0.75f), ReachD = (Hands ? 1.1f : 0.72f) * Stretch;
 		if (D < ReachD && Ball->Pos.Z < ReachH && D < BD) { BD = D; Best = P; bHands = Hands; }
 	}
 	if (!Best) return;
 	if (bHands) { KeeperCatch(Best); return; }
+	if (bPassAir && PassInfo.Team != Best->Team && Sty(Best, EFootieStyle::Interceptor) > 0 && BD > 0.72f) Proc(Best, EFootieStyle::Interceptor);
+	if (bPassAir && PassInfo.Team != Best->Team) { Rate(Best, 0.12f); Say(FString::Printf(TEXT("Cut out by %s."), *Best->Data.Name), 2.5f); }
+	// first touch: the ball's pace relative to the player, its height, the pressure on him and his touch decide it
 	const float Rel = (Ball->Vel - FVector(Best->Vel.X, Best->Vel.Y, 0)).Size();
-	const float Skill = (Best->Data.Dribbling + Best->Data.Passing) / 200.f;
-	const float POk = FMath::Clamp(1.35f - Rel / (20.f + Skill * 14.f), 0.25f, 1.f);
-	if (FMath::FRand() > POk)
+	const float Skill = (Best->Data.Dribbling * 0.6f + Best->Data.Passing * 0.4f) / 100.f;
+	const float Press = Pressure(Best) * (1.f - 0.6f * FMath::Min(1.f, Sty(Best, EFootieStyle::PressProof)));
+	const float Hard = Rel / 19.f + (Ball->Pos.Z > 0.5f ? 0.3f : 0.f) + Press * 0.25f;
+	const float Q = Skill * 1.1f + 0.22f * Sty(Best, EFootieStyle::Velvet) - Hard * 0.8f + Rnd(-0.15f, 0.15f);
+	if (Q < -0.08f)
 	{
+		// it bounces off him
 		Ball->Vel = Ball->Vel * -0.25f + FVector(Rnd(-3, 3), Rnd(-3, 3), 0) + FVector(Best->Vel.X, Best->Vel.Y, 0) * 0.7f; Ball->Vel.Z = FMath::Abs(Ball->Vel.Z) * 0.3f;
-		Best->Cooldown = 0.35f; Ball->LastTouch = Best; LastTouchTeam = Best->Team; return;
+		Best->Cooldown = 0.35f; Ball->LastTouch = Best; LastTouchTeam = Best->Team; Rate(Best, -0.05f); return;
 	}
 	GainPossession(Best);
+	if (Ball->Holder != Best) return;
+	const FVector2D Want = Best == Controlled && !bAutoplay && Input.Move.SizeSquared() > 0.05f ? Input.Move.GetSafeNormal() : Best->WantVel.SizeSquared() > 1.f ? Best->WantVel.GetSafeNormal() : FVector2D::ZeroVector;
+	if (Q < 0.3f)
+	{
+		// a heavy first touch: it gets away from him a little, there to be nicked
+		const FVector2D D = (Want.IsNearlyZero() ? FVector2D(Ball->Vel.X, Ball->Vel.Y).GetSafeNormal() : Want);
+		const float V = FMath::Lerp(4.5f, 2.f, FMath::Clamp(Q / 0.3f, 0.f, 1.f));
+		Ball->Vel = FVector(D.X * V, D.Y * V, 0); Best->TouchTimer = 0.45f;
+	}
+	else if (!Want.IsNearlyZero())
+	{
+		// a directional first touch: taken in stride, into the space he is heading for
+		const float V = FMath::Max(Best->Speed() + 1.2f, 3.f);
+		Ball->Vel = FVector(Want.X * V, Want.Y * V, 0); Best->TouchTimer = 0.3f;
+		if (Sty(Best, EFootieStyle::Velvet) > 0 && Rel > 12.f) Proc(Best, EFootieStyle::Velvet);
+	}
 }
 
 void AFootieMatch::GainPossession(AFootiePlayer* P)
 {
 	if (OffsideTeam == P->Team && OffsideSet.Contains(P))
 	{
-		Teams[P->Team].Offsides++; Flash(TEXT("OFFSIDE")); Sfx(WhistleSound, 0.8f);
+		Teams[P->Team].Offsides++; Flash(TEXT("OFFSIDE")); Sfx(WhistleSound, 0.8f); Say(FString::Printf(TEXT("The flag is up: %s is offside."), *P->Data.Name), 3.f);
 		OffsideSet.Reset(); OffsideTeam = -1;
 		const FVector2D Spot = P->Pos;
 		StopThen([this, P, Spot]() { SetRestart(EFootieRestart::FreeKick, 1 - P->Team, Spot); });
 		return;
 	}
 	OffsideSet.Reset(); OffsideTeam = -1;
-	if (PassInfo.Team >= 0) { if (PassInfo.Team == P->Team) Teams[P->Team].PassesOk++; PassInfo = FPassInfo(); }
+	if (PassInfo.Team >= 0)
+	{
+		if (PassInfo.Team == P->Team && PassInfo.From != P) { Teams[P->Team].PassesOk++; Rate(PassInfo.From, 0.04f); LastPasser = PassInfo.From; LastPassAt = Now(); }
+		else if (PassInfo.Team != P->Team) LastPasser = nullptr;
+		PassInfo = FPassInfo();
+	}
+	else if (!Ball->LastTouch || Ball->LastTouch->Team != P->Team) LastPasser = nullptr;
 	Ball->Holder = P; Ball->LastTouch = P; LastTouchTeam = P->Team; P->TouchTimer = 0.15f; P->GotBallAt = Now();
 	Ball->Vel.Z = 0; if (Ball->Pos.Z > 0.6f) Ball->Pos.Z = BallR;
 	if (P->Team == UserTeam && !P->IsGK()) SetControlled(P);
@@ -1361,14 +1562,19 @@ void AFootieMatch::GainPossession(AFootiePlayer* P)
 void AFootieMatch::KeeperCatch(AFootiePlayer* GK)
 {
 	OffsideSet.Reset(); PassInfo = FPassInfo();
-	if (Ball->Vel.Size() > 24 && FMath::FRand() < 0.45f)
+	if (Ball->Vel.Size() > 24 && FMath::FRand() < 0.45f * (1.f - 0.4f * FMath::Min(1.f, Sty(GK, EFootieStyle::Claimer))))
 	{
 		Ball->Vel = FVector(-Ball->Vel.X * 0.25f, Ball->Vel.Y * 0.3f + Rnd(-6, 6), FMath::Abs(Ball->Vel.Z) * 0.4f + 2);
 		GK->Cooldown = 0.6f; Ball->LastTouch = GK; LastTouchTeam = GK->Team; Flash(TEXT("SAVED!"), 1.2f); Sfx(OohSound, 0.9f); KickSfx(0.4f); return;
 	}
 	Ball->Holder = GK; Ball->LastTouch = GK; LastTouchTeam = GK->Team; Ball->Vel = FVector::ZeroVector;
 	GK->bHolding = true; GK->HoldTime = 0;
-	if (LastShot.Team >= 0 && LastShot.Team != GK->Team && Now() - LastShot.At < 3.0) { Flash(TEXT("GREAT SAVE"), 1.2f); Sfx(OohSound, 0.9f); LastShot.Team = -1; }
+	if (LastShot.Team >= 0 && LastShot.Team != GK->Team && Now() - LastShot.At < 3.0)
+	{
+		Flash(TEXT("GREAT SAVE"), 1.2f); Sfx(OohSound, 0.9f); LastShot.Team = -1; Rate(GK, 0.3f);
+		Say(FString::Printf(TEXT("Held by %s. Safe hands."), *GK->Data.Name), 2.5f);
+		if (Sty(GK, EFootieStyle::Claimer) > 0) Proc(GK, EFootieStyle::Claimer);
+	}
 }
 
 void AFootieMatch::KeeperHold(AFootiePlayer* GK, float Dt)
@@ -1397,7 +1603,13 @@ void AFootieMatch::Saves()
 		if (FVector::Dist(Ball->Pos, Body) < 1.15f)
 		{
 			if (Ball->Vel.Size() < 20 && FMath::FRand() < 0.55f) { KeeperCatch(GK); GK->bHolding = true; }
-			else { Ball->Vel = FVector(-Ball->Vel.X * 0.3f, Ball->Vel.Y * 0.4f + Rnd(-6, 6), FMath::Abs(Ball->Vel.Z) * 0.5f + Rnd(1, 3)); Ball->LastTouch = GK; LastTouchTeam = GK->Team; Flash(TEXT("SAVED!"), 1.2f); Sfx(OohSound, 0.9f); KickSfx(0.4f); }
+			else
+			{
+				Ball->Vel = FVector(-Ball->Vel.X * 0.3f, Ball->Vel.Y * 0.4f + Rnd(-6, 6), FMath::Abs(Ball->Vel.Z) * 0.5f + Rnd(1, 3)); Ball->LastTouch = GK; LastTouchTeam = GK->Team;
+				Flash(TEXT("SAVED!"), 1.2f); Sfx(OohSound, 0.9f); KickSfx(0.4f);
+				Say(FString::Printf(TEXT("What a save from %s!"), *GK->Data.Name), 3.f);
+			}
+			Rate(GK, 0.35f); if (Sty(GK, EFootieStyle::Reflexes) > 0) Proc(GK, EFootieStyle::Reflexes);
 			LastShot.Team = -1; GK->SaveWill = -1; PassInfo = FPassInfo();
 		}
 	}
@@ -1428,7 +1640,7 @@ void AFootieMatch::Headers()
 	for (AFootiePlayer* P : AllPlayers())
 	{
 		if (!P->CanAct() || P->Cooldown > 0 || (P->IsGK() && InOwnBox(Teams[P->Team], P->Pos))) continue;
-		if (FVector2D::Distance(XY(Ball->Pos), P->Pos) > 0.75f) continue;
+		if (FVector2D::Distance(XY(Ball->Pos), P->Pos) > 0.75f + 0.2f * Sty(P, EFootieStyle::Aerial)) continue;
 		FFootieTeam& T = Teams[P->Team]; const FVector2D G = GoalOf(T);
 		P->Cooldown = 0.5f; LastTouchTeam = P->Team; Ball->LastTouch = P;
 		P->LaunchCharacter(FVector(0, 0, 320), false, true);
@@ -1437,8 +1649,11 @@ void AFootieMatch::Headers()
 		FVector V;
 		if (FMath::Abs(P->Pos.X - G.X) < 18 && FMath::Abs(P->Pos.Y) < 15)
 		{
-			V = (FVector(G.X, Rnd(-3, 3), Rnd(0.3f, 2.1f)) - Ball->Pos).GetSafeNormal() * Rnd(11, 16); T.Shots++;
+			const float Air = Sty(P, EFootieStyle::Aerial);
+			V = (FVector(G.X, Rnd(-3, 3) * (1.f - 0.3f * FMath::Min(1.f, Air)), Rnd(0.3f, 2.1f) * (1.f - 0.25f * FMath::Min(1.f, Air))) - Ball->Pos).GetSafeNormal() * (Rnd(11, 16) + 2.5f * Air); T.Shots++;
 			LastShot.Team = P->Team; LastShot.At = Now();
+			if (Air > 0) Proc(P, EFootieStyle::Aerial);
+			Say(FString::Printf(TEXT("%s rises highest!"), *P->Data.Name), 2.5f);
 		}
 		else { const FVector2D A = (G - P->Pos).GetSafeNormal(); V = FVector(A.X, A.Y, 0) * Rnd(12, 17); V.Z = Rnd(3, 6); }
 		Ball->Kick(V, FVector::ZeroVector, P); PassInfo = FPassInfo(); OffsideSet.Reset();
@@ -1453,32 +1668,63 @@ bool AFootieMatch::Pass(AFootiePlayer* P, AFootiePlayer* To, EFootieKick Kind, T
 	FVector2D Target = At.IsSet() ? At.GetValue() : (To ? To->Pos + To->Vel * (Kind == EFootieKick::Pass ? 0.45f : 0.9f) : P->Pos + P->Forward() * 20.f);
 	const bool bLofted = Kind == EFootieKick::Cross || Kind == EFootieKick::Clear;
 	P->bHolding = false;
+	// a pass against the way the body faces takes longer to wind up
+	const float BodyAng = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2D::DotProduct(P->Forward(), (Target - P->Pos).GetSafeNormal()), -1.f, 1.f)));
 	P->KickFaceYaw = PitchYawToWorldYaw(YawOf(Target - P->Pos));
-	P->StartKick(Kind, bLofted ? 0.34f : 0.26f, false, [this, P, To, Kind, Target, bLofted, At, Power]()
+	const float Lead = (bLofted ? 0.34f : 0.26f) + FMath::Max(0.f, BodyAng - 70.f) / 110.f * 0.12f;
+	P->StartKick(Kind, Lead, false, [this, P, To, Kind, Target, bLofted, At, Power, BodyAng]()
 	{
 		if (Ball->Holder != P && FVector2D::Distance(XY(Ball->Pos), P->Pos) > 1.5f) return; // whiff
-		const FVector2D Tgt = (To && !At.IsSet()) ? To->Pos + To->Vel * 0.5f : Target;
-		const float Acc = (1 - P->Data.Passing / 100.f) * 0.09f + Pressure(P) * 0.05f + (P->bSprinting ? 0.02f : 0);
+		const bool bThrough = Kind == EFootieKick::Through, bCross = Kind == EFootieKick::Cross;
+		// lead a moving receiver by the time the ball takes to get there
+		FVector2D Tgt = Target;
+		if (To && !At.IsSet())
+		{
+			const float D0 = FVector2D::Distance(XY(Ball->Pos), To->Pos);
+			const float Travel = FMath::Clamp(D0 / (bLofted ? 16.f : 11.f), 0.2f, 2.2f);
+			Tgt = To->Pos + To->Vel * Travel;
+		}
+		// error: passing skill, pressure, body shape, a first-time ball, sprinting and the weaker foot
+		const float PP = 1.f - 0.6f * FMath::Min(1.f, Sty(P, EFootieStyle::PressProof));
+		const bool bFirstTime = P->GotBallAt >= 0 && Now() - P->GotBallAt < 0.35;
+		const FVector2D Dir0 = (Tgt - XY(Ball->Pos)).GetSafeNormal(), Fw = P->Forward();
+		const float Side = Fw.X * Dir0.Y - Fw.Y * Dir0.X;                       // > 0: to the player's left
+		const bool bWeak = FMath::Abs(Side) > 0.35f && ((Side > 0) != P->Data.bLeftFooted);
+		float Acc = (1 - P->Data.Passing / 100.f) * 0.09f + Pressure(P) * 0.05f * PP + (P->bSprinting ? 0.02f : 0)
+			+ FMath::Max(0.f, BodyAng - 60.f) / 120.f * 0.05f + (bFirstTime ? 0.03f * (1.f - 0.6f * FMath::Min(1.f, Sty(P, EFootieStyle::Maestro))) : 0.f);
+		if (bWeak) Acc *= 1.f + (5 - P->Data.WeakFoot) * 0.14f;
+		if (!bLofted) Acc *= 1.f - 0.25f * Sty(P, EFootieStyle::Maestro);
+		else if (bCross) Acc *= 1.f - 0.4f * FMath::Min(1.f, Sty(P, EFootieStyle::Whip));
+		else Acc *= 1.f - 0.4f * FMath::Min(1.f, Sty(P, EFootieStyle::Pinger));
+		if (PassAssist == 2 && P == Controlled && !bAutoplay) Acc *= 0.8f; // manual passes go exactly where aimed, give or take the strike
 		FVector2D D = Tgt - XY(Ball->Pos); const float Dist = D.Size(); D = D.GetSafeNormal().GetRotated(FMath::RadiansToDegrees(Rnd(-1, 1) * Acc));
-		FVector Vel;
+		FVector Vel, Spin = FVector::ZeroVector;
 		if (!bLofted)
 		{
 			// an assisted pass arrives at a comfortable pace; a charged one is driven firmer
-			const float Arrive = Power > 0.05f ? FMath::Lerp(6.f, 12.f, Power) : Kind == EFootieKick::Through ? 7.5f : 6.5f;
-			const float V0 = FMath::Clamp(FMath::Sqrt(Arrive * Arrive + 2 * 1.25f * Dist) * (1 + Rnd(-0.03f, 0.03f)), 7.f, 31.f);
+			const float Arrive = Power > 0.05f ? FMath::Lerp(6.f, 12.f, Power) : bThrough ? 7.5f : 6.5f;
+			const float V0 = FMath::Clamp(FMath::Sqrt(Arrive * Arrive + 2 * 1.25f * Dist) * (1 + Rnd(-0.03f, 0.03f) * (1 + Acc * 5)), 7.f, 31.f);
 			Vel = FVector(D.X * V0, D.Y * V0, Dist > 22 ? 1.2f : 0.2f);
 		}
 		else
 		{
 			const FVector2D Land = XY(Ball->Pos) + D * Dist * (1 + Rnd(-1, 1) * Acc * 0.75f);
-			Vel = AFootieBall::SolveLob(Ball->Pos, FVector(Land.X, Land.Y, 0), Kind == EFootieKick::Cross ? 0.5f : 0.62f);
+			const float Elev = bCross ? (Sty(P, EFootieStyle::Whip) > 0 ? 0.36f : 0.5f) : 0.62f;
+			Vel = AFootieBall::SolveLob(Ball->Pos, FVector(Land.X, Land.Y, 0), Elev);
+			// crosses curl away from the keeper, lofted balls carry backspin and check up
+			if (bCross) { const float Curl = (P->Data.bLeftFooted ? 1.f : -1.f) * (1.f + 0.5f * Sty(P, EFootieStyle::Whip)); Spin = FVector(0, 0, Curl * 9.f); }
 		}
-		Ball->Kick(Vel, FVector::ZeroVector, P); LastKicker = P; LastKickTime = Now(); LastTouchTeam = P->Team;
+		Ball->Kick(Vel, Spin, P); LastKicker = P; LastKickTime = Now(); LastTouchTeam = P->Team;
 		KickSfx(FMath::Clamp(Vel.Size() / 32.f, 0.f, 1.f));
+		if (bCross && Sty(P, EFootieStyle::Whip) > 0) Proc(P, EFootieStyle::Whip);
+		else if (bLofted && Dist > 35.f && Sty(P, EFootieStyle::Pinger) > 0) Proc(P, EFootieStyle::Pinger);
+		else if (bThrough && Sty(P, EFootieStyle::Maestro) > 0) Proc(P, EFootieStyle::Maestro);
+		if (bCross) Say(FString::Printf(TEXT("%s swings it into the box..."), *P->Data.Name), 2.5f);
+		else if (bThrough) Say(FString::Printf(TEXT("%s threads one through!"), *P->Data.Name), 2.5f);
 		FFootieTeam& T = Teams[P->Team]; T.Passes++;
 		AFootiePlayer* Recv = To;
 		if (!Recv) { float BD = 1e9f; for (AFootiePlayer* M : T.Players) if (M != P) { const float DD = FVector2D::Distance(M->Pos, Tgt); if (DD < BD) { BD = DD; Recv = M; } } }
-		PassInfo.Team = P->Team; PassInfo.To = Recv;
+		PassInfo.Team = P->Team; PassInfo.To = Recv; PassInfo.From = P;
 		// offside snapshot: teammates beyond the second-last defender, the ball and halfway
 		OffsideSet.Reset(); OffsideTeam = P->Team;
 		const float Line = OffsideLine(T), Bp = Prog(T, Ball->Pos.X);
@@ -1494,23 +1740,46 @@ bool AFootieMatch::Shoot(AFootiePlayer* P, float AimY, float AimZ, float Power, 
 	if (!P || (!P->CanAct() && !P->bHolding)) return false;
 	FFootieTeam& T = Teams[P->Team]; const FVector2D G = GoalOf(T);
 	const FVector Target(G.X + T.Dir * 0.2f, AimY, AimZ);
+	const FVector2D ToTgt = (FVector2D(Target.X, Target.Y) - P->Pos).GetSafeNormal();
+	const float BodyAng = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2D::DotProduct(P->Forward(), ToTgt), -1.f, 1.f)));
 	P->KickFaceYaw = PitchYawToWorldYaw(YawOf(FVector2D(Target.X, Target.Y) - P->Pos));
-	P->StartKick(Power > 0.8f ? EFootieKick::Power : EFootieKick::Shot, 0.34f, false, [this, P, Target, Power, bFinesse]()
+	const float Lead = 0.34f + FMath::Max(0.f, BodyAng - 60.f) / 120.f * 0.14f;
+	P->StartKick(Power > 0.8f ? EFootieKick::Power : EFootieKick::Shot, Lead, false, [this, P, Target, Power, bFinesse, BodyAng]()
 	{
 		if (Ball->Holder != P && FVector2D::Distance(XY(Ball->Pos), P->Pos) > 1.6f) return;
 		FFootieTeam& T = Teams[P->Team];
-		const float Skill = P->Data.Shooting / 100.f, Press = Pressure(P), Over = FMath::Max(0.f, Power - 0.78f) * 3.2f, Air = Ball->Pos.Z > 0.45f ? 1.f : 0.f;
-		const float SY = (1 - Skill) * 1.7f + Press * 0.9f + Over * 0.7f + (P->bSprinting ? 0.3f : 0) + Air * 0.6f - (bFinesse ? 0.2f : 0);
-		const float SZ = (1 - Skill) * 0.7f + Over * 0.9f + Press * 0.3f + Air * 0.5f;
+		const float DistG = FVector2D::Distance(P->Pos, GoalOf(T));
+		const bool bBox = DistG < 17.f, bFirstTime = P->GotBallAt >= 0 && Now() - P->GotBallAt < 0.35;
+		const float PP = 1.f - 0.6f * FMath::Min(1.f, Sty(P, EFootieStyle::PressProof));
+		const float Skill = P->Data.Shooting / 100.f, Press = Pressure(P) * PP, Air = Ball->Pos.Z > 0.45f ? 1.f : 0.f;
+		const float Over = FMath::Max(0.f, Power - 0.78f) * 3.2f * (1.f - 0.45f * FMath::Min(1.f, Sty(P, EFootieStyle::Rocket)));
+		// weaker foot and an awkward body shape both cost accuracy
+		const FVector2D Fw = P->Forward(), Dir0 = (FVector2D(Target.X, Target.Y) - P->Pos).GetSafeNormal();
+		const float Side = Fw.X * Dir0.Y - Fw.Y * Dir0.X;
+		const bool bWeak = FMath::Abs(Side) > 0.3f && ((Side > 0) != P->Data.bLeftFooted);
+		float Err = 1.f + (bWeak ? (5 - P->Data.WeakFoot) * 0.16f : 0.f) + FMath::Max(0.f, BodyAng - 50.f) / 90.f * 0.5f + (bFirstTime ? 0.15f : 0.f);
+		if (bBox) Err *= 1.f - 0.22f * Sty(P, EFootieStyle::Poacher);
+		if (bFinesse) Err *= 1.f - 0.2f * Sty(P, EFootieStyle::Curler);
+		const float SY = ((1 - Skill) * 1.7f + Press * 0.9f + Over * 0.7f + (P->bSprinting ? 0.3f : 0) + Air * 0.6f - (bFinesse ? 0.2f : 0)) * Err;
+		const float SZ = ((1 - Skill) * 0.7f + Over * 0.9f + Press * 0.3f + Air * 0.5f) * Err;
 		FVector Tg = Target; Tg.Y += Gauss() * SY * 0.5f; Tg.Z = FMath::Clamp(Tg.Z + Gauss() * SZ * 0.6f + Over * 0.6f, 0.15f, 4.5f);
-		float Speed = FMath::Lerp(17.f, 34.f, Power) * (0.86f + Skill * 0.18f); if (bFinesse) Speed *= 0.74f;
+		float Speed = FMath::Lerp(17.f, 34.f, Power) * (0.86f + Skill * 0.18f) * (1.f + 0.05f * Sty(P, EFootieStyle::Rocket));
+		if (bFinesse) Speed *= 0.74f;
+		if (Air > 0) Speed *= 0.92f;
 		FVector Spin = FVector::ZeroVector;
-		if (bFinesse) { const float Curl = -FMath::Sign(Tg.Y == 0 ? 1.f : Tg.Y) * FMath::Sign(Tg.X - Ball->Pos.X); Spin = FVector(0, 0, Curl * 30.f); }
+		if (bFinesse) { const float Curl = -FMath::Sign(Tg.Y == 0 ? 1.f : Tg.Y) * FMath::Sign(Tg.X - Ball->Pos.X); Spin = FVector(0, 0, Curl * 30.f * (1.f + 0.3f * Sty(P, EFootieStyle::Curler))); }
+		else if (Power > 0.82f) Spin = FVector(0, 0, Rnd(-7.f, 7.f)); // a driven shot moves about in the air
 		FVector Vel = AFootieBall::SolveShot(Ball->Pos, Tg, Speed, Spin);
-		for (int32 k = 0; k < 3 && Vel.Z / Vel.Size() > 0.38f && Speed < 34; ++k) { Speed = FMath::Min(34.f, Speed * 1.18f); Vel = AFootieBall::SolveShot(Ball->Pos, Tg, Speed, Spin); }
+		for (int32 k = 0; k < 3 && Vel.Z / Vel.Size() > 0.38f && Speed < 36; ++k) { Speed = FMath::Min(36.f, Speed * 1.18f); Vel = AFootieBall::SolveShot(Ball->Pos, Tg, Speed, Spin); }
 		Ball->Kick(Vel, Spin, P); LastKicker = P; LastKickTime = Now(); LastTouchTeam = P->Team; PassInfo = FPassInfo(); OffsideSet.Reset();
 		KickSfx(0.6f + Power * 0.4f); LastShot.Team = P->Team; LastShot.At = Now();
-		T.Shots++; if (FMath::Abs(Tg.Y) < GoalHalfW && Tg.Z < GoalH) T.OnTarget++;
+		const bool bOn = FMath::Abs(Tg.Y) < GoalHalfW && Tg.Z < GoalH;
+		T.Shots++; if (bOn) { T.OnTarget++; Rate(P, 0.1f); } else Rate(P, -0.04f);
+		if (bFinesse && Sty(P, EFootieStyle::Curler) > 0) Proc(P, EFootieStyle::Curler);
+		else if (Power > 0.82f && Sty(P, EFootieStyle::Rocket) > 0) Proc(P, EFootieStyle::Rocket);
+		else if (bBox && Sty(P, EFootieStyle::Poacher) > 0) Proc(P, EFootieStyle::Poacher);
+		Say(DistG > 22.f ? FString::Printf(TEXT("%s lets fly from distance!"), *P->Data.Name) : bFinesse ? FString::Printf(TEXT("%s tries to bend one in..."), *P->Data.Name)
+			: FString::Printf(TEXT("%s shoots!"), *P->Data.Name), 2.5f);
 		P->Cooldown = 0.35f;
 	});
 	return true;
@@ -1540,13 +1809,19 @@ void AFootieMatch::StandingTackle(AFootiePlayer* D)
 		AFootiePlayer* O = Ball->Holder; if (!O || O->Team == D->Team) return;
 		if (FVector2D::Distance(XY(Ball->Pos), D->Pos) > 1.5f) { D->Stun = 0.45f; return; }
 		const bool bBehind = FVector2D::DotProduct(O->Forward(), (D->Pos - O->Pos).GetSafeNormal()) < -0.5f;
-		const float PWin = FMath::Clamp(0.42f + (D->Data.Defending - O->Data.Dribbling) / 100.f * 0.8f - (bBehind ? 0.25f : 0) + (O->bSprinting ? 0.1f : 0), 0.12f, 0.85f);
+		// timing matters: a ball away from the carrier's feet is there to be taken
+		const float Exposed = FMath::Clamp((FVector2D::Distance(XY(Ball->Pos), O->Pos) - 0.55f) / 0.8f, 0.f, 1.f);
+		const float PWin = FMath::Clamp(0.42f + (D->Data.Defending - O->Data.Dribbling) / 100.f * 0.8f - (bBehind ? 0.25f : 0) + (O->bSprinting ? 0.1f : 0)
+			+ Exposed * 0.2f + 0.1f * Sty(D, EFootieStyle::Anticipate) - 0.08f * Sty(O, EFootieStyle::PressProof), 0.12f, 0.9f);
 		if (FMath::FRand() < PWin)
 		{
 			Ball->Holder = nullptr; O->Stun = 0.45f; LastTouchTeam = D->Team; Ball->LastTouch = D; KickSfx(0.25f);
 			const FVector2D F = D->Forward() * Rnd(2, 5) + FVector2D(Rnd(-1.5f, 1.5f), Rnd(-1.5f, 1.5f));
 			Ball->Vel = FVector(F.X, F.Y, 0);
-			if (FMath::FRand() < 0.45f) GainPossession(D);
+			Rate(D, 0.15f); Rate(O, -0.05f);
+			Say(FString::Printf(TEXT("Well won by %s."), *D->Data.Name), 2.5f);
+			if (FMath::FRand() < 0.45f + 0.3f * FMath::Min(1.f, Sty(D, EFootieStyle::Anticipate))) GainPossession(D);
+			if (Sty(D, EFootieStyle::Anticipate) > 0) Proc(D, EFootieStyle::Anticipate);
 		}
 		else if (bBehind && FMath::FRand() < 0.4f) Foul(D, O, FMath::FRand() < 0.4f ? 2 : 1);
 		else D->Stun = 0.5f;
@@ -1583,13 +1858,17 @@ void AFootieMatch::SlideTackle(AFootiePlayer* D)
 			return;
 		}
 		const bool bBehind = FVector2D::DotProduct(O->Forward(), (D->Pos - O->Pos).GetSafeNormal()) < -0.3f;
-		const float PWin = FMath::Clamp(0.55f + (D->Data.Defending - O->Data.Dribbling) / 100.f * 0.8f - (bBehind ? 0.35f : 0) + (O->bSprinting ? 0.05f : 0), 0.12f, 0.9f);
+		const float PWin = FMath::Clamp(0.55f + (D->Data.Defending - O->Data.Dribbling) / 100.f * 0.8f - (bBehind ? 0.35f : 0) + (O->bSprinting ? 0.05f : 0)
+			+ 0.12f * Sty(D, EFootieStyle::Slider), 0.12f, 0.92f);
 		if (FMath::FRand() < PWin)
 		{
+			Rate(D, 0.18f); Rate(O, -0.05f); if (Sty(D, EFootieStyle::Slider) > 0) Proc(D, EFootieStyle::Slider);
+			Say(FString::Printf(TEXT("Superb sliding challenge from %s!"), *D->Data.Name), 2.5f);
 			Ball->Holder = nullptr; O->Stun = 0.9f; LastTouchTeam = D->Team; Ball->LastTouch = D;
 			Ball->Kick(FVector(Aim.X, Aim.Y, 0.f) * Rnd(5.f, 10.f) + FVector(Rnd(-3, 3), Rnd(-3, 3), Rnd(0.f, 1.f)), FVector::ZeroVector, D);
 			KickSfx(0.55f); Excite = FMath::Max(Excite, 0.6f); PassInfo = FPassInfo();
 		}
+		else if (Sty(D, EFootieStyle::Slider) > 0 && !bBehind && FMath::FRand() < 0.4f) { O->Stun = 0.4f; D->Stun = 0.6f; } // clean, just mistimed
 		else Foul(D, O, bBehind ? 3 : 2);
 	});
 }
@@ -1634,6 +1913,11 @@ void AFootieMatch::Foul(AFootiePlayer* D, AFootiePlayer* Victim, int32 Severity)
 	if (Card == 1 && ++D->Yellows >= 2) Card = 2;
 	if (D->IsGK() && Card == 2) Card = 1; // keep both keepers on (no substitutes)
 	if (Card) { Teams[D->Team].Yellows += Card == 1 ? 1 : 0; Teams[D->Team].Reds += Card == 2 ? 1 : 0; }
+	Rate(D, Card == 2 ? -1.5f : Card == 1 ? -0.3f : -0.1f);
+	Say(Card == 2 ? FString::Printf(TEXT("Off! %s sees red, and %s are down to ten."), *D->Data.Name, *Teams[D->Team].Def.Name)
+		: Card == 1 ? FString::Printf(TEXT("%s goes into the book."), *D->Data.Name)
+		: bPen ? FString::Printf(TEXT("Penalty! %s brings down %s."), *D->Data.Name, *Victim->Data.Name)
+		: FString::Printf(TEXT("Foul by %s on %s."), *D->Data.Name, *Victim->Data.Name), 3.5f);
 
 	// advantage: the fouled side still has the ball in the opposition half -> play on for a moment
 	const bool bAdvantage = !bPen && Card < 2 && BallHolder() == Victim && Prog(T, Victim->Pos.X) > 0.5f && Severity < 3;
@@ -1711,7 +1995,7 @@ void AFootieMatch::Rules()
 		const int32 DefSide = Teams[0].Dir == -S ? 0 : 1, AttSide = 1 - DefSide;
 		if (LastTouchTeam == DefSide)
 		{
-			Teams[AttSide].Corners++;
+			Teams[AttSide].Corners++; Say(FString::Printf(TEXT("Corner to %s."), *Teams[AttSide].Def.Name), 2.5f);
 			StopThen([this, AttSide, S, SY]() { SetRestart(EFootieRestart::Corner, AttSide, FVector2D(S * (HalfL - 0.4f), SY * (HalfW - 0.4f))); });
 		}
 		else StopThen([this, DefSide, S, SY]() { SetRestart(EFootieRestart::GoalKick, DefSide, FVector2D(S * (HalfL - 5.5f), SY * 4.f)); });
@@ -1720,9 +2004,23 @@ void AFootieMatch::Rules()
 
 void AFootieMatch::Goal(int32 Side)
 {
+	if (State == EFootieState::Shootout) return; // the shootout keeps its own score
 	const int32 Scorer = Teams[0].Dir == Side ? 0 : 1;
 	FFootieTeam& T = Teams[Scorer]; T.Score++;
 	AFootiePlayer* By = Ball->LastTouch;
+	{
+		const bool bOG = By && By->Team != Scorer;
+		AFootiePlayer* Assist = LastPasser.Get();
+		if (By && !bOG) { By->Goals++; Rate(By, 1.f); }
+		if (bOG) Rate(By, -0.8f);
+		const bool bAssist = Assist && !bOG && Assist != By && Assist->Team == Scorer && Now() - LastPassAt < 10.0;
+		if (bAssist) { Assist->Assists++; Rate(Assist, 0.6f); }
+		for (AFootiePlayer* Q : Teams[1 - Scorer].Players) if (Q && (Q->IsGK() || Q->Data.Role == EFootieRole::CB)) Rate(Q, Q->IsGK() ? -0.3f : -0.12f);
+		Say(bOG ? FString::Printf(TEXT("Own goal! %s turns it into his own net."), By ? *By->Data.Name : TEXT("?"))
+			: bAssist ? FString::Printf(TEXT("GOAL! %s scores for %s, set up by %s!"), By ? *By->Data.Name : TEXT("?"), *T.Def.Name, *Assist->Data.Name)
+			: FString::Printf(TEXT("GOAL! %s scores for %s!"), By ? *By->Data.Name : TEXT("?"), *T.Def.Name), 6.f);
+		LastPasser = nullptr;
+	}
 	const bool bOwn = By && By->Team != Scorer;
 	T.Scorers.Add(FString::Printf(TEXT("%s %d'%s"), By ? *By->Data.Name : TEXT("?"), FMath::Min(90, FMath::CeilToInt(Clock)), bOwn ? TEXT(" (OG)") : TEXT("")));
 	State = EFootieState::Goal; StateTime = 0; Ball->Holder = nullptr; PassInfo = FPassInfo(); LastScorerTeam = Scorer;
@@ -1759,12 +2057,25 @@ void AFootieMatch::Celebrate(float Dt)
 void AFootieMatch::HalfTime()
 {
 	State = EFootieState::HalfTime; StateTime = 0; PanelRow = 0; Flash(TEXT("HALF TIME"), 4.f); Sfx(WhistleLongSound, 0.9f);
+	Say(FString::Printf(TEXT("Half time: %s %d, %s %d."), *Teams[0].Def.Name, Teams[0].Score, *Teams[1].Def.Name, Teams[1].Score), 6.f);
+	AutoSubs(0, true); AutoSubs(1, true);
 	for (AFootiePlayer* P : AllPlayers()) P->WantVel = FVector2D::ZeroVector;
 	if (Ball) Ball->Holder = nullptr;
 }
 void AFootieMatch::FullTime()
 {
+	// a level cup tie goes to penalties
+	if (Mode == EFootieMode::Cup && Teams[0].Score == Teams[1].Score && ShootWinner < 0) { StartShootout(); return; }
+	if (ShootRes[0].Num() || ShootRes[1].Num()) { Teams[0].Dir = SavedDir[0]; Teams[1].Dir = SavedDir[1]; }
 	State = EFootieState::FullTime; StateTime = 0; PanelRow = 0; Flash(TEXT("FULL TIME"), 6.f); Sfx(WhistleEndSound, 0.9f);
+	{
+		AFootiePlayer* Best = nullptr;
+		for (AFootiePlayer* P : AllPlayers()) if (P && (!Best || P->Rating > Best->Rating)) Best = P;
+		Potm = Best ? FString::Printf(TEXT("PLAYER OF THE MATCH   %d %s (%s)   %.1f"), Best->Data.Number, *Best->Data.Name.ToUpper(), *Teams[Best->Team].Def.Short, Best->Rating) : FString();
+		Say(FString::Printf(TEXT("Full time: %s %d, %s %d.%s"), *Teams[0].Def.Name, Teams[0].Score, *Teams[1].Def.Name, Teams[1].Score,
+			ShootWinner >= 0 ? *FString::Printf(TEXT(" %s win on penalties."), *Teams[ShootWinner].Def.Name) : TEXT("")), 8.f);
+	}
+	RecordResult();
 	for (AFootiePlayer* P : AllPlayers()) P->WantVel = FVector2D::ZeroVector;
 	if (Ball) Ball->Holder = nullptr;
 }
@@ -1824,13 +2135,25 @@ void AFootieMatch::UserControl(float Dt)
 	const FVector2D Aim = !bIdle ? Mv.GetSafeNormal() : P->Forward();
 	// tap = assisted pass to the best option in that direction; holding = a firmer, longer pass
 	auto PassTarget = [&](const FVector2D& Dir) { return Input.PassPower < 0.05f ? PickTarget(P, Dir, 55) : PickTarget(P, Dir, 70, FMath::Lerp(10.f, 50.f, Input.PassPower)); };
+	// passing assistance: assisted picks the receiver; semi-assisted splits the difference with the stick; manual plays it where you aim
+	auto UserPass = [&](const FVector2D& Dir)
+	{
+		if (PassAssist == 2) return Pass(P, nullptr, EFootieKick::Pass, P->Pos + Dir * FMath::Lerp(8.f, 45.f, Input.PassPower), FMath::Max(Input.PassPower, 0.1f));
+		AFootiePlayer* M = PassTarget(Dir);
+		if (PassAssist == 1 && M)
+		{
+			const float D = FVector2D::Distance(M->Pos, P->Pos);
+			return Pass(P, M, EFootieKick::Pass, FMath::Lerp(M->Pos + M->Vel * 0.5f, P->Pos + Dir * D, 0.5f), Input.PassPower);
+		}
+		return Pass(P, M, EFootieKick::Pass, {}, Input.PassPower);
+	};
 	if (State == EFootieState::Restart)
 	{
 		if (RestartTeam != UserTeam || P != Taker || !TakerReady() || RestartTime < 0.5f) return;
 		const FVector2D Dir = !bIdle ? Aim : (RestartType == EFootieRestart::ThrowIn ? FVector2D(0, -FMath::Sign(RestartSpot.Y)) : (GoalOf(T) - P->Pos).GetSafeNormal());
 		P->WantFaceYaw = YawOf(Dir);
 		if (RestartType == EFootieRestart::ThrowIn) { if (Input.bPassReleased || Input.bThroughPressed || Input.bLobReleased) ThrowBall(P, PickTarget(P, Dir, Input.bLobReleased ? 34 : 24), false); return; }
-		if (Input.bPassReleased) { State = EFootieState::Play; Pass(P, PassTarget(Dir), EFootieKick::Pass, {}, Input.PassPower); }
+		if (Input.bPassReleased) { State = EFootieState::Play; UserPass(Dir); }
 		else if (Input.bThroughPressed) { State = EFootieState::Play; AFootiePlayer* M = PickTarget(P, Dir, 60); Pass(P, M, EFootieKick::Through, M ? TOptional<FVector2D>(M->Pos + Dir * 8.f) : TOptional<FVector2D>()); }
 		else if (Input.bLobReleased) { State = EFootieState::Play; Pass(P, nullptr, EFootieKick::Cross, P->Pos + Dir * FMath::Lerp(15.f, 50.f, Input.LobPower)); }
 		else if (Input.bShootReleased)
@@ -1873,7 +2196,7 @@ void AFootieMatch::UserControl(float Dt)
 		}
 		else if (bHasBall && Input.bKnockOn) KnockOn(P);
 		else if (bHasBall && Input.bFakeShot) FakeShot(P);
-		else if (Input.bPassReleased) Pass(P, PassTarget(Aim), EFootieKick::Pass, {}, Input.PassPower);
+		else if (Input.bPassReleased) UserPass(Aim);
 		else if (Input.bThroughPressed)
 		{
 			AFootiePlayer* M = PickTarget(P, Aim, 55);
@@ -2102,8 +2425,10 @@ void AFootieMatch::UpdateBoards(float Dt)
 // ====================================================================== skill moves
 void AFootieMatch::Skill(AFootiePlayer* P, const TCHAR* Name, const FVector2D& Dir, float Speed, float Secs, bool bFace)
 {
-	P->SkillTimer = Secs; P->SkillDir = Dir.GetSafeNormal(); P->SkillSpeed = Speed; P->bSkillFace = bFace;
-	P->SkillCool = Secs + 0.45f; P->TouchTimer = 0.f;
+	const float Tr = Sty(P, EFootieStyle::Trickster);
+	P->SkillTimer = Secs / (1.f + 0.15f * Tr); P->SkillDir = Dir.GetSafeNormal(); P->SkillSpeed = Speed * (1.f + 0.12f * Tr); P->bSkillFace = bFace;
+	P->SkillCool = P->SkillTimer + 0.45f * (1.f - 0.35f * FMath::Min(1.f, Tr)); P->TouchTimer = 0.f;
+	if (Tr > 0) Proc(P, EFootieStyle::Trickster);
 	SkillText = Name; SkillTextTime = 1.1f; SkillBy = P;
 	UE_LOG(LogTemp, Log, TEXT("Footie: skill %s by %s"), Name, *P->Data.Name);
 }
@@ -2140,7 +2465,7 @@ bool AFootieMatch::Feint(AFootiePlayer* P, float SideLeft)
 	{
 		const FVector2D D = O->Pos - P->Pos;
 		if (O->IsGK() || D.Size() > 3.4f || FVector2D::DotProduct(D, F) < 0.f) continue;
-		const float Chance = FMath::Clamp(0.45f + (P->Data.Dribbling - O->Data.Defending) / 100.f * 0.9f, 0.15f, 0.85f);
+		const float Chance = FMath::Clamp(0.45f + (P->Data.Dribbling - O->Data.Defending) / 100.f * 0.9f + 0.12f * Sty(P, EFootieStyle::Trickster) - 0.08f * Sty(O, EFootieStyle::Anticipate), 0.15f, 0.9f);
 		if (FMath::FRand() < Chance) { O->Stun = FMath::Max(O->Stun, 0.55f); O->WantVel = FVector2D::ZeroVector; }
 	}
 	return true;
@@ -2197,4 +2522,250 @@ void AFootieMatch::DebugSpray()
 	if (!PitchFX || !Ball) return;
 	PitchFX->Spray(Ball->Pos, FVector2D(1, 0.3f), 1.f, 40, 6);
 	PitchFX->Stamp(FVector2D(Ball->Pos.X, Ball->Pos.Y), 0.6f, FLinearColor(0.6f, 0.6f, 0.5f));
+}
+
+// ====================================================================== playstyles, duels
+void AFootieMatch::Proc(AFootiePlayer* P, EFootieStyle S)
+{
+	if (!P) return;
+	StyleBy = P; StyleTextTime = 1.6f;
+	StyleText = FString(Footie::StyleName(S)).ToUpper() + ((P->Data.Elite & (1 << (int32)S)) ? TEXT("+") : TEXT(""));
+}
+
+void AFootieMatch::Duels(float Dt)
+{
+	AFootiePlayer* H = Ball->Holder;
+	if (!H || H->bHolding || H->IsGK() || H->SkillTimer > 0.f) { DuelTimer.Reset(); return; }
+	for (AFootiePlayer* D : Teams[1 - H->Team].Players)
+	{
+		if (!D || D->IsGK() || !D->CanAct()) continue;
+		const FVector2D Rel = H->Pos - D->Pos; const float Dist = Rel.Size();
+		float& Tm = DuelTimer.FindOrAdd(D);
+		if (Dist > 1.0f) { Tm = 0.f; continue; }
+		Tm += Dt; if (Tm < 0.4f) continue; Tm = 0.f;
+		// shoulder to shoulder: strength, balance and who is moving with purpose
+		const bool bBehind = FVector2D::DotProduct(H->Forward(), (D->Pos - H->Pos).GetSafeNormal()) < -0.4f;
+		const float SH = H->Data.Physical + 18.f * Sty(H, EFootieStyle::Bruiser) + 10.f * Sty(H, EFootieStyle::PressProof) + (H->bSprinting ? 6.f : 0.f) + H->Data.Dribbling * 0.2f;
+		const float SD = D->Data.Physical + 18.f * Sty(D, EFootieStyle::Bruiser) + D->Data.Defending * 0.25f + (D->Speed() > 5.f ? 5.f : 0.f);
+		const float PKeep = 1.f / (1.f + FMath::Exp(-(SH - SD + 10.f) / 9.f));
+		if (FMath::FRand() < PKeep)
+		{
+			D->Stun = FMath::Max(D->Stun, 0.3f);
+			D->LaunchCharacter(PitchDirToWorld(-Rel.GetSafeNormal()) * 220.f, true, false);
+			if (Sty(H, EFootieStyle::Bruiser) > 0) Proc(H, EFootieStyle::Bruiser);
+		}
+		else if (bBehind && FMath::FRand() < 0.35f) { Foul(D, H, 1); return; }
+		else
+		{
+			Ball->Holder = nullptr; H->Stun = 0.35f; LastTouchTeam = D->Team; Ball->LastTouch = D;
+			const FVector2D K = ((D->Pos - H->Pos).GetSafeNormal() * -0.3f + D->Forward()).GetSafeNormal() * Rnd(2.f, 4.f);
+			Ball->Vel = FVector(K.X, K.Y, 0);
+			Rate(D, 0.12f); Rate(H, -0.06f);
+			if (Sty(D, EFootieStyle::Bruiser) > 0) Proc(D, EFootieStyle::Bruiser);
+			Say(FString::Printf(TEXT("%s muscles %s off the ball."), *D->Data.Name, *H->Data.Name), 2.5f);
+			return;
+		}
+	}
+}
+
+// ====================================================================== kit, substitutions
+void AFootieMatch::Dress(AFootiePlayer* P, int32 Side, bool bNewLook)
+{
+	const FFootieTeam& T = Teams[Side];
+	const bool GK = P->IsGK();
+	const FLinearColor Shirt = GK ? (Side == 0 ? FLinearColor(0.1f, 0.7f, 0.15f) : FLinearColor(1.f, 0.4f, 0.f)) : T.Def.Shirt;
+	// spread the faces over both squads; keepers use keeper looks when there are any
+	const TArray<UClass*>& Pool = (GK && KeeperLooks.Num()) ? KeeperLooks : OutfieldLooks;
+	if (!Pool.Num()) return;
+	const int32 K = GK && KeeperLooks.Num() ? (Side + (bNewLook ? 1 : 0)) % Pool.Num() : (LookCursor++ * 7 + Side * 3) % Pool.Num();
+	FFootieKit Kit;
+	Kit.Shirt = Shirt; Kit.Alt = GK ? Shirt * 0.4f : T.Def.Alt; Kit.Pattern = GK ? 0 : T.Def.Pattern;
+	Kit.Shorts = GK ? FLinearColor(0.03f, 0.03f, 0.03f) : T.Def.Shorts;
+	// socks in the shirt colour (or the shorts colour when the shirt is very light), trimmed in the other
+	Kit.Socks = GK ? Shirt : (T.Def.Shirt.GetLuminance() > 0.6f ? T.Def.Shorts : T.Def.Shirt);
+	Kit.SockStripe = GK ? FLinearColor(0.03f, 0.03f, 0.03f) : (Kit.Socks.Equals(T.Def.Alt, 0.05f) ? T.Def.Shorts : T.Def.Alt);
+	Kit.Boots = (P->Data.Number % 3 == 0) ? FLinearColor(0.85f, 0.85f, 0.85f) : (P->Data.Number % 3 == 1 ? FLinearColor(0.02f, 0.02f, 0.02f) : T.Def.Alt * 0.8f);
+	Kit.Number = P->Data.Number; Kit.NameSlot = FootieTeams::NameSlot(P->Data.Name); Kit.Club = T.Def.Club;
+	Kit.bGloves = GK; Kit.Gloves = Side == 0 ? FLinearColor(0.9f, 0.9f, 0.9f) : FLinearColor(0.05f, 0.05f, 0.05f);
+	P->ApplyAppearance(Pool[K], Kit);
+}
+
+void AFootieMatch::Substitute(AFootiePlayer* Out, int32 BenchIndex)
+{
+	FFootieTeam& T = Teams[Out->Team];
+	if (!T.Def.Bench.IsValidIndex(BenchIndex)) return;
+	FFootiePlayerData In = T.Def.Bench[BenchIndex];
+	const FFootiePlayerData Old = Out->Data;
+	In.Anchor = Old.Anchor; if (!Out->IsGK()) In.Role = Old.Role == EFootieRole::GK ? In.Role : Old.Role;
+	T.Def.Bench.RemoveAt(BenchIndex); T.Subs++;
+	Out->Data = In; Out->Stamina = 1.f; Out->Fitness = 1.f; Out->Rating = 6.f; Out->Goals = Out->Assists = 0; Out->Yellows = 0;
+	Dress(Out, Out->Team, true);
+	Flash(FString::Printf(TEXT("SUBSTITUTION  %s   ON %d %s   OFF %d %s"), *T.Def.Short, In.Number, *In.Name.ToUpper(), Old.Number, *Old.Name.ToUpper()), 2.4f, FLinearColor(0.05f, 0.3f, 0.12f));
+	Say(FString::Printf(TEXT("Change for %s: %s replaces %s."), *T.Def.Name, *In.Name, *Old.Name), 4.f);
+}
+
+void AFootieMatch::AutoSubs(int32 Side, bool bHalfTime)
+{
+	FFootieTeam& T = Teams[Side];
+	int32 Made = 0;
+	TArray<AFootiePlayer*> Tired = T.Players;
+	Tired.Sort([](const AFootiePlayer& A, const AFootiePlayer& B) { return A.Fitness + A.Rating * 0.03f < B.Fitness + B.Rating * 0.03f; });
+	for (AFootiePlayer* P : Tired)
+	{
+		if (T.Subs >= 5 || Made >= (bHalfTime ? 1 : 2) || !P || P->IsGK()) continue;
+		const bool bNeed = P->Fitness < (bHalfTime ? 0.8f : 0.7f) || P->Rating < 5.2f || (P->Yellows > 0 && bHalfTime && FMath::FRand() < 0.5f);
+		if (!bNeed) continue;
+		// like for like where possible: defender for defender, forward for forward
+		auto Group = [](EFootieRole R) { return R == EFootieRole::CB || R == EFootieRole::FB ? 0 : R == EFootieRole::ST || R == EFootieRole::W ? 2 : 1; };
+		int32 Pick = INDEX_NONE;
+		for (int32 b = 0; b < T.Def.Bench.Num(); ++b)
+			if (T.Def.Bench[b].Role != EFootieRole::GK && (Pick == INDEX_NONE || Group(T.Def.Bench[b].Role) == Group(P->Data.Role))) Pick = b;
+		if (Pick == INDEX_NONE) break;
+		Substitute(P, Pick); ++Made;
+	}
+}
+
+// ====================================================================== penalty shootout
+void AFootieMatch::StartShootout()
+{
+	State = EFootieState::Shootout; StateTime = 0;
+	ShootRes[0].Reset(); ShootRes[1].Reset(); ShootWinner = -1; ShootIdx[0] = ShootIdx[1] = 0;
+	ShootTurn = FMath::RandBool() ? 0 : 1; SavedDir[0] = Teams[0].Dir; SavedDir[1] = Teams[1].Dir;
+	for (int32 t = 0; t < 2; ++t) { ShotSnap[t].Shots = Teams[t].Shots; ShotSnap[t].OnTarget = Teams[t].OnTarget; }
+	Ball->Holder = nullptr; PassInfo = FPassInfo(); OffsideSet.Reset(); Celebrators.Reset();
+	Sfx(WhistleLongSound, 0.9f); Flash(TEXT("PENALTIES"), 3.f); Excite = 0.9f;
+	Say(TEXT("Nothing to separate them. It goes to penalties!"), 5.f);
+	ShootoutNext();
+}
+
+void AFootieMatch::ShootoutNext()
+{
+	auto Sum = [&](int32 t) { int32 N = 0; for (int32 R : ShootRes[t]) N += R; return N; };
+	const int32 K0 = ShootRes[0].Num(), K1 = ShootRes[1].Num(), S0 = Sum(0), S1 = Sum(1);
+	int32 W = -1;
+	if (K0 == K1 && K0 >= 5 && S0 != S1) W = S0 > S1 ? 0 : 1;
+	if (K0 <= 5 && K1 <= 5) { if (S0 + (5 - K0) < S1) W = 1; else if (S1 + (5 - K1) < S0) W = 0; }
+	if (W >= 0)
+	{
+		ShootWinner = W; Teams[0].Dir = SavedDir[0]; Teams[1].Dir = SavedDir[1];
+		Flash(FString::Printf(TEXT("%s WIN ON PENALTIES  %d-%d"), *Teams[W].Def.Short, W == 0 ? S0 : S1, W == 0 ? S1 : S0), 4.f, Teams[W].Def.Shirt * 0.6f);
+		Say(FString::Printf(TEXT("%s hold their nerve and win the shootout %d-%d!"), *Teams[W].Def.Name, W == 0 ? S0 : S1, W == 0 ? S1 : S0), 6.f);
+		Sfx(RoarSound, 1.f); Excite = 1.f;
+		StopThen([this]() { FullTime(); }, 3.5f);
+		return;
+	}
+	const int32 t = ShootTurn;
+	// the taker: best finishers first, then round again
+	TArray<AFootiePlayer*> Takers; for (AFootiePlayer* P : Teams[t].Players) if (P && !P->IsGK()) Takers.Add(P);
+	Takers.Sort([](const AFootiePlayer& A, const AFootiePlayer& B) { return A.Data.Shooting > B.Data.Shooting; });
+	if (Takers.Num() == 0) return;
+	ShootTaker = Takers[ShootIdx[t]++ % Takers.Num()];
+	ShootKeeper = nullptr; for (AFootiePlayer* P : Teams[1 - t].Players) if (P && P->IsGK()) ShootKeeper = P;
+	// everyone shoots at the +X goal: the kicking side attacks it, the other side's keeper defends it
+	Teams[t].Dir = 1; Teams[1 - t].Dir = -1;
+	const float SpotX = HalfL - PenSpot;
+	Ball->Place(SpotX, 0); Ball->InGoal = 0; Ball->Holder = nullptr;
+	int32 k = 0;
+	for (AFootiePlayer* P : AllPlayers())
+	{
+		if (!P) continue;
+		P->WantVel = FVector2D::ZeroVector; P->WantFaceYaw.Reset(); P->Stun = 0; P->Cooldown = 0;
+		if (P == ShootTaker) Teleport(P, FVector2D(SpotX - 1.1f, -0.15f), 0.f);
+		else if (P == ShootKeeper) Teleport(P, FVector2D(HalfL - 0.35f, 0.f), PI);
+		else { const float A = k++ * 0.33f; Teleport(P, FVector2D(FMath::Cos(A) * 6.f, FMath::Sin(A) * 6.f), FMath::Atan2(0.f, SpotX)); }
+	}
+	if (!bAutoplay) SetControlled(t == UserTeam ? ShootTaker : ShootKeeper);
+	ShootPhase = 0; ShootT = 0.f; bShootSave = false; bShootDived = false; ShootGuess = 0;
+	Flash(FString::Printf(TEXT("%s   %d %s"), *Teams[t].Def.Short, ShootTaker->Data.Number, *ShootTaker->Data.Name.ToUpper()), 1.6f, Teams[t].Def.Shirt * 0.5f);
+	Say(FString::Printf(TEXT("%s steps up for %s..."), *ShootTaker->Data.Name, *Teams[t].Def.Name), 3.f);
+}
+
+void AFootieMatch::ShootoutStep(float Dt)
+{
+	if (!ShootTaker || Pending) return;
+	ShootT += Dt;
+	for (AFootiePlayer* P : AllPlayers()) if (P && P != ShootTaker && !P->bDiving) { P->WantVel = FVector2D::ZeroVector; P->bSprinting = false; }
+	const int32 t = ShootTaker->Team;
+	if (ShootPhase == 0)
+	{
+		ShootTaker->WantVel = FVector2D::ZeroVector; ShootTaker->WantFaceYaw = 0.f;
+		const bool bUser = !bAutoplay && t == UserTeam;
+		bool bFire = false; float Y = 0, Z = 0.6f, Pw = 0.75f;
+		if (bUser && ShootT > 0.8f && Input.bShootReleased)
+		{
+			// aim with the stick across the goal, height with the power
+			Y = FMath::Clamp(Input.Move.Y * 3.3f, -3.4f, 3.4f); Z = FMath::Lerp(0.25f, 2.1f, FMath::Clamp(Input.ShootPower - 0.25f, 0.f, 1.f)); Pw = FMath::Clamp(Input.ShootPower, 0.35f, 1.f); bFire = true;
+		}
+		else if ((!bUser && ShootT > 1.2f) || ShootT > 14.f)
+		{
+			const bool bMiddle = FMath::FRand() < 0.14f;
+			Y = bMiddle ? Rnd(-0.6f, 0.6f) : (FMath::RandBool() ? 1.f : -1.f) * Rnd(1.4f, 3.45f); Z = Rnd(0.3f, 2.f); Pw = Rnd(0.6f, 0.92f); bFire = true;
+		}
+		if (bFire)
+		{
+			Shoot(ShootTaker, Y, Z, Pw, false);
+			// the keeper picks a side as the taker strikes: yours from the stick, the CPU's a guess
+			const bool bUserKeeper = !bAutoplay && ShootKeeper && ShootKeeper->Team == UserTeam;
+			if (bUserKeeper) ShootGuess = Input.Move.Y > 0.3f ? 1 : Input.Move.Y < -0.3f ? -1 : 0;
+			else { const float R = FMath::FRand(); ShootGuess = R < 0.42f ? -1 : R < 0.84f ? 1 : 0; }
+			ShootPhase = 1; ShootT = 0.f;
+		}
+		return;
+	}
+	if (ShootPhase == 1)
+	{
+		if (ShootKeeper && !bShootDived && Ball->Vel.Size() > 5.f && ShootT < 1.f)
+		{
+			// where is it going?
+			const float Tm = (HalfL - Ball->Pos.X) / FMath::Max(1.f, Ball->Vel.X);
+			const float GY = Ball->Pos.Y + Ball->Vel.Y * Tm, GZ = Ball->Pos.Z + Ball->Vel.Z * Tm - 0.5f * Gravity * Tm * Tm;
+			const int32 Side = FMath::Abs(GY) < 1.1f ? 0 : (GY > 0 ? 1 : -1);
+			if (ShootGuess != 0) ShootKeeper->StartDive(ShootGuess, FMath::Clamp(GZ / 2.4f, 0.f, 1.f));
+			const float Spd = Ball->Vel.Size();
+			const float PSave = 0.7f + ShootKeeper->Data.Keeping / 100.f * 0.25f + 0.08f * Sty(ShootKeeper, EFootieStyle::Reflexes)
+				- (Spd > 27.f ? 0.18f : 0.f) - (FMath::Abs(GY) > 2.8f ? 0.25f : 0.f) - (GZ > 1.9f ? 0.15f : 0.f);
+			bShootSave = Side == ShootGuess && FMath::Abs(GY) < GoalHalfW + 0.1f && GZ < GoalH && FMath::FRand() < PSave;
+			bShootDived = true;
+		}
+		if (bShootSave && Ball->Pos.X > HalfL - 1.2f)
+		{
+			Ball->Vel = FVector(-Ball->Vel.X * 0.25f, Ball->Vel.Y * 0.3f + Rnd(-4, 4), FMath::Abs(Ball->Vel.Z) * 0.4f + 2.f);
+			Ball->LastTouch = ShootKeeper; bShootSave = false; Sfx(OohSound, 1.f); KickSfx(0.4f); Rate(ShootKeeper, 0.4f);
+			if (Sty(ShootKeeper, EFootieStyle::Reflexes) > 0) Proc(ShootKeeper, EFootieStyle::Reflexes);
+			ShootGuess = 99; // remembers it was saved
+		}
+		int32 Res = -1;
+		if (Ball->InGoal != 0) { Res = 1; Ball->InGoal = 0; }
+		else if (ShootT > 0.3f && (Ball->Pos.X > HalfL + 0.5f || FMath::Abs(Ball->Pos.Y) > HalfW || (Ball->Vel.Size() < 1.f && ShootT > 1.f) || ShootT > 4.f)) Res = 0;
+		if (Res >= 0)
+		{
+			ShootRes[t].Add(Res);
+			Teams[t].Shots = ShotSnap[t].Shots; Teams[t].OnTarget = ShotSnap[t].OnTarget;
+			if (Res) { Flash(TEXT("SCORED!"), 1.6f, Teams[t].Def.Shirt * 0.6f); Sfx(NetSound, 0.9f); Sfx(RoarSound, 0.7f); Rate(ShootTaker, 0.1f); Say(FString::Printf(TEXT("%s buries it!"), *ShootTaker->Data.Name), 2.5f); }
+			else if (ShootGuess == 99) { Flash(TEXT("SAVED!"), 1.6f); Say(FString::Printf(TEXT("Saved by %s!"), *ShootKeeper->Data.Name), 2.5f); }
+			else { Flash(TEXT("MISSED!"), 1.6f); Sfx(OohSound, 0.9f); Rate(ShootTaker, -0.3f); Say(FString::Printf(TEXT("%s misses!"), *ShootTaker->Data.Name), 2.5f); }
+			ShootPhase = 2; ShootT = 0.f;
+		}
+		return;
+	}
+	if (ShootPhase == 2 && ShootT > 1.8f) { ShootTurn = 1 - ShootTurn; ShootoutNext(); }
+}
+
+void AFootieMatch::DebugMenu(int32 InMode, bool bSquad, int32 Len)
+{
+	if (State != EFootieState::Menu) QuitToMenu();
+	if (Len >= 0) MenuLen = FMath::Clamp(Len, 0, 4);
+	MenuMode = (EFootieMode)FMath::Clamp(InMode, 0, 2); bShowSquad = bSquad; SquadSide = 0; MenuRow = MenuMenuIndex(MR_Go);
+}
+
+void AFootieMatch::DebugKickOff(bool bWatch)
+{
+	if (State != EFootieState::Menu) return;
+	bMenuWatch = bWatch; bShowSquad = false; MenuRow = MenuMenuIndex(MR_Go);
+	FFootieMenuInput In; In.bConfirm = true; MenuInput(In);
+}
+
+void AFootieMatch::DebugFullTime()
+{
+	if (State == EFootieState::Play || State == EFootieState::Restart || State == EFootieState::Stopped) { Pending = nullptr; FullTime(); }
 }

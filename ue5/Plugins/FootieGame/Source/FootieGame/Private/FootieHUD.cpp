@@ -8,6 +8,7 @@
 #include "Engine/Canvas.h"
 #include "Engine/World.h"
 #include "FootieTeams.h"
+#include "FootieCompetition.h"
 
 using namespace Footie;
 namespace FD = FootieDraw;
@@ -92,6 +93,20 @@ void AFootieHUD::DrawHUD()
 		FD::Text(Canvas, TEXT("STAMINA"), CX + 82 * U, CY + 32 * U, 11 * U, FLinearColor(0.7f, 0.75f, 0.85f), FD::Left, false);
 		FD::Rect(Canvas, CX + 140 * U, CY + 35 * U, 210 * U, 7 * U, FLinearColor(1, 1, 1, 0.12f));
 		FD::Rect(Canvas, CX + 140 * U, CY + 35 * U, 210 * U * C->Stamina, 7 * U, FLinearColor::LerpUsingHSV(FLinearColor(1, 0.3f, 0.1f), FLinearColor(0.3f, 0.85f, 1.f), C->Stamina));
+		FD::Rect(Canvas, CX + 140 * U + 210 * U * C->Fitness - 1, CY + 33 * U, 2 * U, 11 * U, FLinearColor(1, 1, 1, 0.6f));
+		// role and playstyle chips above the card
+		float ChipX = CX + 6 * U;
+		const FString RoleS = FString(Footie::RoleName(C->Data.PlayRole)).ToUpper();
+		if (!RoleS.IsEmpty()) { const float W = FD::Measure(RoleS, 12 * U).X + 14 * U; FD::Rect(Canvas, ChipX, CY - 24 * U, W, 20 * U, FLinearColor(0.2f, 0.35f, 0.6f, 0.9f)); FD::Text(Canvas, RoleS, ChipX + 7 * U, CY - 21 * U, 12 * U, FLinearColor::White); ChipX += W + 4 * U; }
+		for (int32 k = 0; k < (int32)EFootieStyle::Count; ++k)
+		{
+			const float Lv = C->Data.Style((EFootieStyle)k); if (Lv <= 0) continue;
+			const FString L = FString(Footie::StyleShort((EFootieStyle)k)) + (Lv > 1.f ? TEXT("+") : TEXT(""));
+			const float W = FD::Measure(L, 12 * U).X + 12 * U;
+			FD::Rect(Canvas, ChipX, CY - 24 * U, W, 20 * U, Lv > 1.f ? FD::WithA(Gold, 0.95f) : FLinearColor(0.02f, 0.03f, 0.06f, 0.85f));
+			FD::Text(Canvas, L, ChipX + 6 * U, CY - 21 * U, 12 * U, Lv > 1.f ? FLinearColor(0.05f, 0.04f, 0.02f) : Gold);
+			ChipX += W + 4 * U;
+		}
 	}
 
 	// radar (bottom centre) with the pitch markings
@@ -131,6 +146,51 @@ void AFootieHUD::DrawHUD()
 		if (P.Z > 0) FD::Text(Canvas, Match->SkillText.ToUpper(), P.X, P.Y - 66 * U - Rise, 18 * U, FLinearColor(0.45f, 0.95f, 1.f, A), FD::Centre, true, 2 * U);
 	}
 
+	// a playstyle that just made the difference, over the player
+	if (Match->StyleTextTime > 0 && Match->StyleBy && !Match->IsReplaying())
+	{
+		const FVector P = Project(Match->StyleBy->GetActorLocation() + FVector(0, 0, 135));
+		const float A = FMath::Clamp(Match->StyleTextTime * 2.f, 0.f, 1.f), S = FD::OutBack(FMath::Clamp((1.6f - Match->StyleTextTime) / 0.25f, 0.f, 1.f));
+		if (P.Z > 0)
+		{
+			const float Px = 15.f * U * S, W = FD::Measure(Match->StyleText, Px).X + 30 * U;
+			FD::Slant(Canvas, P.X - W / 2, P.Y - 96 * U, W, 24 * U * S, 6 * U, FD::WithA(Gold, 0.95f * A));
+			FD::Rect(Canvas, P.X - W / 2 + 8 * U, P.Y - 88 * U, 8 * U * S, 8 * U * S, FD::WithA(FLinearColor(0.05f, 0.04f, 0.02f), A));
+			FD::Text(Canvas, Match->StyleText, P.X + 8 * U, P.Y - 93 * U, Px, FD::WithA(FLinearColor(0.05f, 0.04f, 0.02f), A), FD::Centre);
+		}
+	}
+	// commentary line, above the radar
+	if (Match->CaptionTime > 0 && !Match->Caption.IsEmpty())
+	{
+		const float A = FMath::Clamp(Match->CaptionTime * 2.f, 0.f, 1.f), Px = 18 * U, W = FD::Measure(Match->Caption, Px, false).X + 40 * U;
+		const float CY = SH - 300 * U * (2 * HalfW) / (2 * HalfL) - 78 * U;
+		FD::Rect(Canvas, SW / 2 - W / 2, CY, W, 32 * U, FLinearColor(0.01f, 0.015f, 0.03f, 0.7f * A));
+		FD::Rect(Canvas, SW / 2 - W / 2, CY, 4 * U, 32 * U, FD::WithA(Gold, A));
+		FD::Text(Canvas, Match->Caption, SW / 2 + 2 * U, CY + 6 * U, Px, FD::WithA(FLinearColor(0.92f, 0.94f, 1.f), A), FD::Centre, false);
+	}
+	// penalty shootout tracker
+	if (Match->State == EFootieState::Shootout || (Match->ShootRes[0].Num() && Match->State != EFootieState::FullTime))
+	{
+		const float PW = 440 * U, PX = SW / 2 - PW / 2, PY = 110 * U;
+		FD::Rect(Canvas, PX, PY, PW, 86 * U, FLinearColor(0.01f, 0.015f, 0.04f, 0.9f));
+		FD::Text(Canvas, TEXT("PENALTIES"), SW / 2, PY - 26 * U, 18 * U, Gold, FD::Centre, true, 2 * U);
+		for (int32 t = 0; t < 2; ++t)
+		{
+			const float RY = PY + 10 * U + t * 38 * U;
+			FD::Crest(Canvas, Match->Teams[t].Def.Club, PX + 10 * U, RY, 30 * U);
+			FD::Text(Canvas, Match->Teams[t].Def.Short, PX + 48 * U, RY + 4 * U, 20 * U, FLinearColor::White);
+			const TArray<int32>& R = Match->ShootRes[t];
+			for (int32 k = 0; k < FMath::Max(5, R.Num()); ++k)
+			{
+				const FLinearColor C = k >= R.Num() ? FLinearColor(1, 1, 1, 0.2f) : R[k] ? FLinearColor(0.15f, 0.85f, 0.3f) : FLinearColor(0.9f, 0.12f, 0.1f);
+				FD::Rect(Canvas, PX + 120 * U + k * 30 * U, RY + 6 * U, 20 * U, 20 * U, C);
+			}
+		}
+		if (Match->State == EFootieState::Shootout && Match->Controlled && !Match->bAutoplay)
+			FD::Text(Canvas, Match->Controlled->IsGK() ? TEXT("Keeper: hold left or right as the kick is struck to dive") : TEXT("Aim with the stick, hold and release Shoot for height"),
+				SW / 2, PY + 96 * U, 15 * U, FLinearColor(0.85f, 0.9f, 1.f), FD::Centre, false, 1.5f * U);
+	}
+
 	// replay badge
 	if (Match->IsReplaying())
 	{
@@ -144,7 +204,7 @@ void AFootieHUD::DrawHUD()
 	if (Match->State == EFootieState::HalfTime || Match->State == EFootieState::FullTime)
 	{
 		Stats(SW / 2, SH * 0.25f);
-		Options(Match->PanelOptions(), Match->PanelRow, SW / 2, SH * 0.25f + 38 * U * 12.2f);
+		Options(Match->PanelOptions(), Match->PanelRow, SW / 2, SH * 0.25f + 38 * U * (Match->State == EFootieState::FullTime ? 14.2f : 12.2f));
 	}
 
 	if (AFootiePlayerController* PC = Cast<AFootiePlayerController>(PlayerOwner))
@@ -331,38 +391,158 @@ void AFootieHUD::Menu()
 {
 	const float SW = Canvas->SizeX, SH = Canvas->SizeY, U = SH / 1080.f;
 	FD::Rect(Canvas, 0, 0, SW, SH, FLinearColor(0.f, 0.01f, 0.03f, 0.45f));
-	FD::Text(Canvas, TEXT("FOOTie"), SW / 2, 50 * U, 84 * U, FLinearColor::White, FD::Centre, true, 4 * U);
-	FD::Text(Canvas, TEXT("MATCH SETUP"), SW / 2, 160 * U, 22 * U, Gold, FD::Centre);
-	const FFootieTeamDef H = FootieTeams::Get(Match->MenuHome); FFootieTeamDef A = FootieTeams::Get(Match->MenuAway);
-	FootieTeams::ResolveKitClash(H, A);
-	struct FRow { FString L, V; FLinearColor C; bool bValue; int32 Club; };
-	const TArray<FRow> Rows = {
-		{ TEXT("Home"), FString::Printf(TEXT("%s   (%s, OVR %d)"), *H.Name, *H.Formation, H.Ovr), H.Shirt, true, H.Club },
-		{ TEXT("Away"), FString::Printf(TEXT("%s   (%s, OVR %d)"), *A.Name, *A.Formation, A.Ovr), A.Shirt, true, A.Club },
-		{ TEXT("Difficulty"), AFootieMatch::DiffName(Match->MenuDiff), FLinearColor::Transparent, true, -1 },
-		{ TEXT("Match length"), FString::Printf(TEXT("%d min"), AFootieMatch::LenMinutes(Match->MenuLen)), FLinearColor::Transparent, true, -1 },
-		{ TEXT("Mode"), Match->bMenuWatch ? TEXT("Watch: CPU vs CPU") : TEXT("Play: you are the home team"), FLinearColor::Transparent, true, -1 },
-		{ TEXT("KICK OFF"), TEXT(""), FLinearColor::Transparent, false, -1 },
-		{ TEXT("Quit"), TEXT(""), FLinearColor::Transparent, false, -1 } };
-	const float W = 900 * U, RH = 58 * U, X0 = SW / 2 - W / 2; float Y = 230 * U;
+	FD::Text(Canvas, TEXT("FOOTie"), SW / 2, 40 * U, 84 * U, FLinearColor::White, FD::Centre, true, 4 * U);
+	const TArray<int32> Rows = Match->MenuRows();
+	const bool bSide = Match->MenuMode != EFootieMode::Exhibition;
+	const float W = 860 * U, RH = 52 * U, X0 = bSide ? 90 * U : SW / 2 - W / 2; float Y = 160 * U;
+	const FFootieTeamDef H = FootieTeams::Get(Match->MenuHome), A = FootieTeams::Get(Match->MenuAway);
+	UFootieSave* Car = Match->Career;
 	for (int32 i = 0; i < Rows.Num(); ++i)
 	{
-		const bool bSel = i == Match->MenuRow; const FRow& R = Rows[i];
-		if (i == 5) Y += 18 * U;
+		const int32 Id = Rows[i]; const bool bSel = i == Match->MenuRow;
+		if (Id == AFootieMatch::MR_Go) Y += 14 * U;
 		FD::Slant(Canvas, X0, Y, W, RH, 10 * U, bSel ? FLinearColor(1.f, 0.78f, 0.15f, 0.95f) : Ink);
 		const FLinearColor TC = bSel ? FLinearColor(0.05f, 0.05f, 0.05f) : FLinearColor::White;
-		if (R.bValue)
+		FString Label;
+		switch (Id)
 		{
-			Text(R.L, X0 + 28 * U, Y + 15 * U, TC, 1.15f * U);
-			if (R.C.A > 0) FD::Rect(Canvas, X0 + 240 * U, Y + 14 * U, 8 * U, 30 * U, R.C);
-			if (R.Club >= 0) FD::Crest(Canvas, R.Club, X0 + 254 * U, Y + 8 * U, 42 * U);
-			Text(FString::Printf(TEXT("<  %s  >"), *R.V), X0 + 304 * U, Y + 15 * U, TC, 1.15f * U);
+		case AFootieMatch::MR_Mode: Label = TEXT("Mode"); break;
+		case AFootieMatch::MR_Home: Label = bSide ? TEXT("Your club") : TEXT("Home"); break;
+		case AFootieMatch::MR_Away: Label = TEXT("Away"); break;
+		case AFootieMatch::MR_Tactic: Label = TEXT("Tactic"); break;
+		case AFootieMatch::MR_Diff: Label = TEXT("Difficulty"); break;
+		case AFootieMatch::MR_Len: Label = TEXT("Match length"); break;
+		case AFootieMatch::MR_Assist: Label = TEXT("Passing"); break;
+		case AFootieMatch::MR_Watch: Label = TEXT("Control"); break;
+		case AFootieMatch::MR_Squad: Label = TEXT("Squads"); break;
+		case AFootieMatch::MR_Reset: Label = Match->MenuMode == EFootieMode::League ? TEXT("Start a new season") : TEXT("Start a new cup"); break;
+		case AFootieMatch::MR_Quit: Label = TEXT("Quit"); break;
+		default: break;
 		}
-		else Text(R.L, SW / 2, Y + 13 * U, TC, 1.35f * U, true);
-		Y += RH + 8 * U;
+		if (Id == AFootieMatch::MR_Go)
+		{
+			FString Go = TEXT("KICK OFF");
+			if (Car && Match->MenuMode == EFootieMode::League)
+			{
+				const int32 F = Car->bLeagueActive ? FootieComp::NextUserFixture(Car) : INDEX_NONE;
+				if (F != INDEX_NONE) { const FFootieFixture& Fx = Car->Fixtures[F]; Go = FString::Printf(TEXT("MATCHDAY %d:  %s v %s"), Fx.Round + 1, *FootieTeams::Get(Fx.Home).Short, *FootieTeams::Get(Fx.Away).Short); }
+				else Go = TEXT("KICK OFF A NEW SEASON");
+			}
+			else if (Car && Match->MenuMode == EFootieMode::Cup)
+			{
+				const int32 O = Car->bCupActive ? FootieComp::CupOpponent(Car) : INDEX_NONE;
+				Go = O != INDEX_NONE ? FString::Printf(TEXT("CUP %s:  v %s"), *FootieComp::CupStageName(Car).ToUpper(), *FootieTeams::Get(O).Name.ToUpper()) : FString(TEXT("ENTER A NEW CUP"));
+			}
+			Text(Go, X0 + W / 2, Y + 12 * U, TC, 1.3f * U, true);
+		}
+		else if (Id == AFootieMatch::MR_Reset || Id == AFootieMatch::MR_Quit) Text(Label, X0 + W / 2, Y + 13 * U, TC, 1.1f * U, true);
+		else
+		{
+			Text(Label, X0 + 26 * U, Y + 13 * U, TC, 1.05f * U);
+			if (Id == AFootieMatch::MR_Home || Id == AFootieMatch::MR_Away)
+			{
+				const FFootieTeamDef& D = Id == AFootieMatch::MR_Home ? H : A;
+				FD::Rect(Canvas, X0 + 210 * U, Y + 12 * U, 8 * U, 28 * U, D.Shirt);
+				FD::Crest(Canvas, D.Club, X0 + 224 * U, Y + 6 * U, 40 * U);
+			}
+			Text(FString::Printf(TEXT("<  %s  >"), *Match->MenuValue(Id)), X0 + 276 * U, Y + 13 * U, TC, 1.05f * U);
+		}
+		Y += RH + 7 * U;
 	}
-	Text(TEXT("Up / Down to choose, Left / Right to change, Enter / Space / A to confirm"), SW / 2, Y + 20 * U, FLinearColor(0.8f, 0.85f, 0.9f), 1.f * U, true);
-	Controls(SW / 2, SH - 190 * U, U);
+	Text(TEXT("Up / Down to choose, Left / Right to change, Enter / Space / A to confirm"), X0 + W / 2, Y + 12 * U, FLinearColor(0.8f, 0.85f, 0.9f), 0.95f * U, true);
+
+	// competition panel on the right: league table or cup bracket
+	if (bSide && Car)
+	{
+		const float PX = X0 + W + 60 * U, PW = SW - PX - 90 * U, PY = 160 * U;
+		FD::Rect(Canvas, PX, PY, PW, 600 * U, FLinearColor(0.01f, 0.015f, 0.04f, 0.88f));
+		if (Match->MenuMode == EFootieMode::League)
+		{
+			FD::Text(Canvas, FString::Printf(TEXT("LEAGUE  ·  SEASON %d"), FMath::Max(1, Car->Season)), PX + 24 * U, PY + 16 * U, 22 * U, Gold);
+			FD::Text(Canvas, FString::Printf(TEXT("Titles %d"), Car->LeagueTitles), PX + PW - 24 * U, PY + 20 * U, 16 * U, FLinearColor(0.7f, 0.75f, 0.85f), FD::Right, false);
+			const float CW[] = { 40, 250, 50, 50, 50, 50, 70, 70 };
+			const TCHAR* Hd[] = { TEXT("#"), TEXT("CLUB"), TEXT("P"), TEXT("W"), TEXT("D"), TEXT("L"), TEXT("GD"), TEXT("PTS") };
+			float CX = PX + 24 * U;
+			for (int32 c = 0; c < 8; ++c) { FD::Text(Canvas, Hd[c], CX, PY + 60 * U, 14 * U, FLinearColor(0.6f, 0.65f, 0.75f), FD::Left, false); CX += CW[c] * U; }
+			const TArray<FFootieTableRow> Tb = FootieComp::Table(Car->bLeagueActive ? Car : nullptr);
+			for (int32 r = 0; r < Tb.Num(); ++r)
+			{
+				const FFootieTableRow& R = Tb[r]; const FFootieTeamDef D = FootieTeams::Get(R.Club);
+				const float RY = PY + 88 * U + r * 44 * U;
+				if (Car->bLeagueActive && R.Club == Car->UserClub) FD::Rect(Canvas, PX + 12 * U, RY - 4 * U, PW - 24 * U, 38 * U, FLinearColor(1.f, 0.78f, 0.15f, 0.18f));
+				const FString V[] = { FString::FromInt(r + 1), D.Name, FString::FromInt(R.P), FString::FromInt(R.W), FString::FromInt(R.D), FString::FromInt(R.L),
+					FString::Printf(TEXT("%+d"), R.GD()), FString::FromInt(R.Pts()) };
+				CX = PX + 24 * U;
+				for (int32 c = 0; c < 8; ++c)
+				{
+					if (c == 1) { FD::Crest(Canvas, D.Club, CX, RY - 2 * U, 30 * U); FD::Text(Canvas, V[c], CX + 38 * U, RY + 4 * U, 17 * U, FLinearColor::White); }
+					else FD::Text(Canvas, V[c], CX, RY + 4 * U, 17 * U, c == 7 ? Gold : FLinearColor::White, FD::Left, c != 7 ? false : true);
+					CX += CW[c] * U;
+				}
+			}
+			const int32 Next = FootieComp::NextUserFixture(Car);
+			FD::Text(Canvas, !Car->bLeagueActive ? FString(TEXT("No season in progress: kick off to start one.")) : Next == INDEX_NONE ? FString(TEXT("Season complete."))
+				: FString::Printf(TEXT("Matchday %d of %d"), Car->Fixtures[Next].Round + 1, FootieComp::Rounds(Car)), PX + 24 * U, PY + 560 * U, 16 * U, FLinearColor(0.75f, 0.8f, 0.9f), FD::Left, false);
+		}
+		else
+		{
+			FD::Text(Canvas, TEXT("CUP"), PX + 24 * U, PY + 16 * U, 22 * U, Gold);
+			FD::Text(Canvas, FString::Printf(TEXT("Cups won %d"), Car->CupsWon), PX + PW - 24 * U, PY + 20 * U, 16 * U, FLinearColor(0.7f, 0.75f, 0.85f), FD::Right, false);
+			if (!Car->bCupActive || Car->CupClubs.Num() < 4) FD::Text(Canvas, TEXT("Kick off to enter: four clubs, semi-finals and a final, penalties if level."), PX + 24 * U, PY + 70 * U, 16 * U, FLinearColor::White, FD::Left, false);
+			else
+			{
+				auto Club = [&](int32 C, float X, float Yc, bool bWin)
+				{
+					const FFootieTeamDef D = FootieTeams::Get(C);
+					FD::Rect(Canvas, X, Yc, 230 * U, 40 * U, bWin ? FLinearColor(0.1f, 0.45f, 0.2f, 0.9f) : FLinearColor(0.05f, 0.07f, 0.13f, 0.95f));
+					FD::Crest(Canvas, D.Club, X + 6 * U, Yc + 5 * U, 30 * U);
+					FD::Text(Canvas, D.Name, X + 44 * U, Yc + 10 * U, 16 * U, C == Car->UserClub ? Gold : FLinearColor::White);
+				};
+				FD::Text(Canvas, TEXT("SEMI-FINALS"), PX + 24 * U, PY + 64 * U, 14 * U, FLinearColor(0.6f, 0.65f, 0.75f), FD::Left, false);
+				for (int32 k = 0; k < 4; ++k) Club(Car->CupClubs[k], PX + 24 * U, PY + 90 * U + k * 48 * U + (k >= 2 ? 30 * U : 0), Car->CupFinalists.Contains(Car->CupClubs[k]));
+				FD::Text(Canvas, TEXT("FINAL"), PX + 300 * U, PY + 64 * U, 14 * U, FLinearColor(0.6f, 0.65f, 0.75f), FD::Left, false);
+				for (int32 k = 0; k < Car->CupFinalists.Num(); ++k) Club(Car->CupFinalists[k], PX + 300 * U, PY + 140 * U + k * 100 * U, Car->CupWinner == Car->CupFinalists[k]);
+				if (Car->CupWinner >= 0) FD::Text(Canvas, FString::Printf(TEXT("WINNERS: %s"), *FootieTeams::Get(Car->CupWinner).Name.ToUpper()), PX + 300 * U, PY + 360 * U, 20 * U, Gold);
+				for (int32 k = 0; k < Car->CupLog.Num(); ++k) FD::Text(Canvas, Car->CupLog[k], PX + 24 * U, PY + 420 * U + k * 26 * U, 15 * U, FLinearColor(0.8f, 0.85f, 0.95f), FD::Left, false);
+			}
+		}
+	}
+	if (!bSide && !Match->bShowSquad) Controls(SW / 2, SH - 175 * U, U);
+
+	// squad sheet
+	if (Match->bShowSquad)
+	{
+		const FFootieTeamDef D = Match->SquadSide == 0 ? H : A;
+		const float PW = 1500 * U, PX = SW / 2 - PW / 2, PY = 120 * U;
+		FD::Rect(Canvas, 0, 0, SW, SH, FLinearColor(0, 0, 0, 0.55f));
+		FD::Rect(Canvas, PX, PY, PW, 840 * U, FLinearColor(0.01f, 0.015f, 0.04f, 0.96f));
+		FD::Rect(Canvas, PX, PY, PW, 6 * U, D.Shirt);
+		FD::Crest(Canvas, D.Club, PX + 24 * U, PY + 20 * U, 56 * U);
+		FD::Text(Canvas, D.Name.ToUpper(), PX + 96 * U, PY + 24 * U, 30 * U, FLinearColor::White);
+		FD::Text(Canvas, FString::Printf(TEXT("%s  ·  %s  ·  OVR %d"), *D.Formation, Footie::TacticName(D.Tactic), D.Ovr), PX + 96 * U, PY + 60 * U, 16 * U, Gold, FD::Left, false);
+		const TCHAR* Hd[] = { TEXT("NO"), TEXT("NAME"), TEXT("POS"), TEXT("OVR"), TEXT("ROLE"), TEXT("FOOT"), TEXT("PLAYSTYLES") };
+		const float CW[] = { 50, 230, 60, 60, 250, 90, 700 };
+		float CX = PX + 24 * U;
+		for (int32 c = 0; c < 7; ++c) { FD::Text(Canvas, Hd[c], CX, PY + 104 * U, 13 * U, FLinearColor(0.6f, 0.65f, 0.75f), FD::Left, false); CX += CW[c] * U; }
+		TArray<FFootiePlayerData> All = D.Players; const int32 NStart = All.Num(); All.Append(D.Bench);
+		for (int32 r = 0; r < All.Num(); ++r)
+		{
+			const FFootiePlayerData& P = All[r];
+			const float RY = PY + 128 * U + r * 42 * U + (r >= NStart ? 16 * U : 0);
+			if (r == NStart) FD::Text(Canvas, TEXT("BENCH"), PX + 24 * U, RY - 20 * U, 12 * U, FLinearColor(0.6f, 0.65f, 0.75f), FD::Left, false);
+			CX = PX + 24 * U;
+			FString Styles;
+			for (int32 k = 0; k < (int32)EFootieStyle::Count; ++k)
+			{
+				const float Lv = P.Style((EFootieStyle)k);
+				if (Lv > 0) Styles += FString(Footie::StyleName((EFootieStyle)k)) + (Lv > 1.f ? TEXT("+") : TEXT("")) + TEXT("    ");
+			}
+			const FString V[] = { FString::FromInt(P.Number), P.Name, Footie::PosName(P.Role), FString::FromInt(P.Overall()), Footie::RoleName(P.PlayRole),
+				FString::Printf(TEXT("%s %d*"), P.bLeftFooted ? TEXT("L") : TEXT("R"), P.WeakFoot), Styles };
+			for (int32 c = 0; c < 7; ++c) { FD::Text(Canvas, V[c], CX, RY, 17 * U, c == 3 ? Gold : c == 6 ? FLinearColor(0.75f, 0.9f, 1.f) : FLinearColor::White, FD::Left, c == 1 || c == 3); CX += CW[c] * U; }
+		}
+		FD::Text(Canvas, TEXT("Left / Right: other club     Enter / Back: close     (+ marks an elite playstyle)"), SW / 2, PY + 850 * U, 15 * U, FLinearColor(0.8f, 0.85f, 0.9f), FD::Centre, false);
+	}
 }
 
 void AFootieHUD::Stats(float CX, float Y)
@@ -406,6 +586,12 @@ void AFootieHUD::Stats(float CX, float Y)
 		FD::Text(Canvas, Rows[i].HV, CX - W / 2 + 30 * U, RY + 4 * U, 19 * U, Wt);
 		FD::Text(Canvas, Rows[i].L, CX, RY + 4 * U, 16 * U, FD::WithA(FLinearColor(0.7f, 0.75f, 0.82f), Ri), FD::Centre, false);
 		FD::Text(Canvas, Rows[i].AV, CX + W / 2 - 30 * U, RY + 4 * U, 19 * U, Wt, FD::Right);
+	}
+	if (Match->State == EFootieState::FullTime)
+	{
+		if (!Match->Potm.IsEmpty()) FD::Text(Canvas, Match->Potm, CX, Y + RowH * (N + 2.9f), 18 * U, Gold, FD::Centre, true, 2 * U);
+		if (Match->ShootWinner >= 0) FD::Text(Canvas, FString::Printf(TEXT("%s win on penalties"), *Match->Teams[Match->ShootWinner].Def.Name), CX, Y - 22 * U, 18 * U, FLinearColor::White, FD::Centre, false);
+		if (!Match->CompResult.IsEmpty()) FD::Text(Canvas, Match->CompResult, CX, Y + RowH * (N + 3.7f), 20 * U, FLinearColor(0.5f, 0.95f, 0.6f), FD::Centre, true, 2 * U);
 	}
 	const FString HSc = FString::Join(H.Scorers, TEXT(", ")), ASc = FString::Join(A.Scorers, TEXT(", "));
 	if (!HSc.IsEmpty() || !ASc.IsEmpty())

@@ -4,6 +4,17 @@ An 11-a-side football match for UE5. It is a C++ port of the browser game in `..
 
 Status: builds and plays in UE 5.8 (tested with the Third Person mannequins, the retargeted mocap and a landscape bowl).
 
+Modes: **Exhibition**, a **League season** and a **Cup**.
+- **League season:** six clubs play each other home and away over 10 matchdays. The other results are simulated, and the table is saved between sessions.
+- **Cup:** four clubs are drawn into semi-finals and a final. Level ties go to a penalty shootout. When you take a kick you aim and place the shot; when you keep goal you pick a side as the kick is struck.
+
+Choosing a club lets you set:
+- its **tactic** (balanced, possession, counter-attack, direct, wing play or high press)
+- **passing assistance** (assisted, semi-assisted or manual)
+- difficulty and match length
+
+A **squad sheet** shows every player's position, overall rating, playing role, strong foot, weak-foot stars and playstyles.
+
 What's in a match: a setup screen (six fictional clubs in 4-4-2, 4-3-3 or 4-2-3-1, difficulty, length, play or watch CPU vs CPU), the full ruleset, slow-motion goal replays, half-time and full-time stats with rematch, a pause menu, generated stadium sound (crowd that swells with the play, whistles, kicks, net, woodwork, roar, "ooh", boos), and a dressed ground: nets, corner flags, advertising boards, floodlight towers and a crowd of instanced character models (Nanite, thousands of fans in their club colours) seated on the slopes around the pitch, cheering in waves round the ground when it gets loud.
 
 The pitch is alive. The turf is one generated material:
@@ -35,6 +46,36 @@ The on-screen scoreboard is styled like a TV broadcast:
 Goals have round posts and crossbar, thin stanchions and a see-through mesh net with a sloping back (the ball physics follows the same net shape). Keepers dive at full stretch. The advertising boards carry invented sponsors and rotate like LED boards.
 
 Play: hold-to-charge passing (tap for an assisted pass to feet, hold for a driven one), standing and sliding tackles, chips, finesse shots, through balls, crosses, jockeying and calling a press. The referee books reckless challenges and sends players off (a second yellow, or a dangerous lunge or professional foul), and plays advantage when the fouled side keeps the ball. At throw-ins, corners, free kicks, goal kicks and penalties the players run to their positions; the taker steps up to the ball before the restart is taken. Skill moves: drag-back, body feint (wrong-foots defenders in front), knock-on and fake shot; the AI uses them too, more often with better dribblers.
+
+Playing roles and playstyles. Every player has a playing role, which decides how he moves off the ball:
+- **Forwards:** poacher, target forward, false nine.
+- **Wide players:** inside forward, wide runner.
+- **Midfielders:** playmaker, box-to-box, anchor.
+- **Defenders:** stopper, ball-playing defender, overlapping or holding full-back.
+- **Keepers:** sweeper or line keeper.
+
+Players also have two to four playstyles, signature abilities that change how their actions come off. The best players have elite (+) versions. The playstyles are:
+- **Shooting:** Curler, Rocket and Poacher's Instinct.
+- **Dribbling:** Trickster, Burst, Velvet Touch and Press Proof.
+- **Passing:** Maestro, Pinger and Whipped Delivery.
+- **Defending:** Reader, Clean Slide, Interceptor and Bruiser.
+- **Fitness and aerial:** Engine and Aerial Threat.
+- **Keeping:** Cat Reflexes and Commands the Box.
+
+A playstyle that makes the difference flashes over the player's head, and the controlled player's card shows his role and playstyles.
+
+Feel:
+- **Movement:** players accelerate according to pace and agility. They carry momentum, so at speed they bend runs gradually and have to plant and brake to turn back. They tire over the match.
+- **Dribbling:** close control tightens with skill, a change of direction gets an immediate touch, and a sprinting player can knock the ball too far. A carrier with a challenger close keeps the ball on the far side of his body.
+- **First touch:** it depends on the ball's pace and height, the pressure on the player and his touch. A touch can be clean and directional, heavy, or bounce off him.
+- **Passing and shooting:** accuracy depends on body shape, the weaker foot, first-time strikes, pressure and sprinting. Passes lead runners by the ball's travel time, crosses curl, and driven shots move in the air.
+- **Defending:** players fight shoulder-to-shoulder duels for the ball, and tackles reward timing when the ball is away from the carrier's feet.
+- **Ball:** bounces lose energy according to how hard the ball lands, and spin affects how it comes off the turf.
+
+Matches have:
+- live commentary lines
+- automatic substitutions for tired legs (five per side), with sides chasing a game going direct late on
+- player match ratings and a player of the match
 
 Players: 22 realistic footballers built as MetaHumans, with 16 outfield looks and 2 keepers. The looks mix faces, skin tones, hair and facial hair, and are shared out across both sides. Each wears a match kit in the club colours:
 - Club shirts are striped, hooped, halved, sashed or plain; change kits are plain.

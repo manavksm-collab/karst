@@ -3,6 +3,7 @@
 #include "GameFramework/Actor.h"
 #include "FootieTypes.h"
 #include "FootiePlayer.h"
+#include "FootieCompetition.h"
 #include "FootieMatch.generated.h"
 
 class AFootieBall;
@@ -18,7 +19,7 @@ class AFootiePitchFX;
 class AFootieBigScreen;
 
 UENUM()
-enum class EFootieState : uint8 { Menu, Restart, Play, Stopped, Goal, Replay, HalfTime, FullTime };
+enum class EFootieState : uint8 { Menu, Restart, Play, Stopped, Goal, Replay, HalfTime, FullTime, Shootout };
 UENUM()
 enum class EFootieRestart : uint8 { Kickoff, ThrowIn, Corner, GoalKick, FreeKick, Penalty };
 
@@ -34,6 +35,7 @@ struct FFootieTeam
 	float Possession = 0.f;
 	TArray<FString> Scorers;
 	bool bCallPress = false;
+	int32 Subs = 0;
 };
 
 // Drop one of these into a level (or let AFootieGameMode spawn it). On BeginPlay it
@@ -154,7 +156,21 @@ public:
 	// menus: setup (State Menu), half time / full time panels, pause
 	int32 MenuRow = 0, MenuHome = 0, MenuAway = 1, MenuDiff = 1, MenuLen = 2; bool bMenuWatch = false;
 	int32 PanelRow = 0;
-	static constexpr int32 NumMenuRows = 7; // home, away, difficulty, length, mode, kick off, quit
+	// setup menu rows (which ones show depends on the mode)
+	enum EMenuRow : int32 { MR_Mode, MR_Home, MR_Away, MR_Tactic, MR_Diff, MR_Len, MR_Assist, MR_Watch, MR_Squad, MR_Go, MR_Reset, MR_Quit };
+	TArray<int32> MenuRows() const;
+	FString MenuValue(int32 Row) const;
+	int32 MenuMenuIndex(int32 Row) const;
+	EFootieMode MenuMode = EFootieMode::Exhibition;
+	int32 MenuTactic = -1;           // -1: the club's own tactic
+	int32 PassAssist = 0;            // 0 assisted, 1 semi-assisted, 2 manual
+	bool bShowSquad = false; int32 SquadSide = 0;
+	// career (league season and cup), saved between sessions
+	UPROPERTY() UFootieSave* Career = nullptr;
+	EFootieMode Mode = EFootieMode::Exhibition;
+	int32 CompFixture = INDEX_NONE;   // league fixture being played
+	FString CompResult;               // what the full-time panel says about the competition
+	static const TCHAR* AssistName(int32 I);
 	static const TCHAR* DiffName(int32 I);
 	static int32 LenMinutes(int32 I);
 	bool WantsMenuInput() const { return State == EFootieState::Menu || State == EFootieState::HalfTime || State == EFootieState::FullTime || State == EFootieState::Replay; }
@@ -164,6 +180,13 @@ public:
 	void QuitToMenu();
 	bool IsReplaying() const { return State == EFootieState::Replay; }
 	int32 ScorerTeam() const { return LastScorerTeam; }   // team index of the latest goal
+	// playstyle that just made a difference (shown over the player), commentary line, player of the match
+	FString StyleText; float StyleTextTime = 0.f; UPROPERTY() AFootiePlayer* StyleBy = nullptr;
+	FString Caption; float CaptionTime = 0.f;
+	FString Potm;
+	// penalty shootout (cup ties level after 90 minutes)
+	TArray<int32> ShootRes[2]; int32 ShootWinner = -1;
+	int32 UserSide() const { return UserTeam; }
 	float TimeInState() const { return StateTime; }
 	TArray<FString> PanelOptions() const;
 
@@ -186,6 +209,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugGoal(int32 TeamIndex);
 	// testing: a burst of turf and a scuff at the ball
 	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugSpray();
+	// testing: menu mode (0 exhibition, 1 league, 2 cup) and the squad sheet
+	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugMenu(int32 InMode, bool bSquad, int32 Len = -1);
+	// testing: kick off from the menu as if KICK OFF were confirmed (watching when bWatch)
+	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugKickOff(bool bWatch);
+	// testing: jump to the final whistle (a level cup tie then goes to penalties)
+	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugFullTime();
 
 protected:
 	void BeginPlay() override;
@@ -306,6 +335,33 @@ private:
 	AFootiePlayer* PickTarget(AFootiePlayer* P, const FVector2D& Dir, float MaxD, float PrefDist = -1.f) const;
 	bool InOwnBox(const FFootieTeam& T, const FVector2D& At) const;
 	void Flash(const FString& Text, float Secs = 2.f, FLinearColor Tint = FLinearColor(0.02f, 0.03f, 0.06f)) { Banner = Text; BannerTime = Secs; BannerTint = Tint; }
+	void Say(const FString& Line, float Secs = 4.f) { Caption = Line; CaptionTime = Secs; }
+	void Proc(AFootiePlayer* P, EFootieStyle S);
+	static float Sty(const AFootiePlayer* P, EFootieStyle S) { return P ? P->Data.Style(S) : 0.f; }
+	void Rate(AFootiePlayer* P, float Delta) { if (P) P->Rating = FMath::Clamp(P->Rating + Delta, 3.f, 10.f); }
+	// physical duels between the carrier and a challenger
+	void Duels(float Dt);
+	TMap<AFootiePlayer*, float> DuelTimer;
+	// substitutions
+	UPROPERTY() TArray<UClass*> OutfieldLooks;
+	UPROPERTY() TArray<UClass*> KeeperLooks;
+	int32 LookCursor = 0;
+	void Dress(AFootiePlayer* P, int32 Side, bool bNewLook);
+	void AutoSubs(int32 Side, bool bHalfTime);
+	void Substitute(AFootiePlayer* Out, int32 BenchIndex);
+	// competitions
+	void StartCompetitionMatch();
+	void RecordResult();
+	// penalty shootout
+	void StartShootout();
+	void ShootoutStep(float Dt);
+	void ShootoutNext();
+	int32 ShootTurn = 0, ShootPhase = 0, ShootGuess = 0, ShootIdx[2] = { 0, 0 }; float ShootT = 0.f; bool bShootSave = false, bShootDived = false;
+	UPROPERTY() AFootiePlayer* ShootTaker = nullptr;
+	UPROPERTY() AFootiePlayer* ShootKeeper = nullptr;
+	int32 SavedDir[2] = { 1, -1 };
+	struct FStatSnap { int32 Shots = 0, OnTarget = 0; };
+	FStatSnap ShotSnap[2];
 	TArray<AFootiePlayer*> AllPlayers() const;
 
 	FFootieInput Input;
@@ -314,7 +370,8 @@ private:
 	EFootieRestart RestartType = EFootieRestart::Kickoff; int32 RestartTeam = 0; FVector2D RestartSpot; float RestartTime = 0.f;
 	UPROPERTY() AFootiePlayer* Taker = nullptr;
 	TSet<AFootiePlayer*> OffsideSet; int32 OffsideTeam = -1;
-	struct FPassInfo { int32 Team = -1; AFootiePlayer* To = nullptr; } PassInfo;
+	struct FPassInfo { int32 Team = -1; AFootiePlayer* To = nullptr; AFootiePlayer* From = nullptr; } PassInfo;
+	TWeakObjectPtr<AFootiePlayer> LastPasser; double LastPassAt = -10.0;
 	TFunction<void()> Pending; float PendingAt = 0.f;
 	int32 CamMode = 0; FVector CamFocus = FVector::ZeroVector; bool bCamInit = false;
 	int32 LastScorerTeam = 0;

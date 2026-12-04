@@ -182,9 +182,9 @@ FVector2D AFootiePlayer::Forward() const
 
 float AFootiePlayer::MaxSpeed(bool bWithBall) const
 {
-	const float Pace = 0.84f + Data.Pace / 100.f * 0.22f, St = 0.82f + 0.18f * Stamina;
-	float S = bSprinting ? 8.3f * Pace : 5.6f + Pace * 0.3f;
-	if (bWithBall) S *= bSprinting ? 0.9f + Data.Dribbling / 1000.f : 0.95f;
+	const float Pace = 0.84f + Data.Pace / 100.f * 0.22f, St = 0.8f + 0.2f * Stamina;
+	float S = bSprinting ? 8.3f * Pace * (1.f + 0.02f * Data.Style(EFootieStyle::Burst)) : 5.6f + Pace * 0.3f;
+	if (bWithBall) S *= bSprinting ? 0.88f + Data.Dribbling / 1000.f + 0.02f * Data.Style(EFootieStyle::Burst) : 0.95f;
 	if (IsGK() && !bSprinting) S *= 0.9f;
 	return S * St;
 }
@@ -192,16 +192,35 @@ float AFootiePlayer::MaxSpeed(bool bWithBall) const
 void AFootiePlayer::ApplySteering(float Dt)
 {
 	UCharacterMovementComponent* M = GetCharacterMovement();
-	M->MaxWalkSpeed = FMath::Max(100.f, MaxSpeed(Match && Match->BallHolder() == this) * 100.f);
+	const bool bBall = Match && Match->BallHolder() == this;
+	M->MaxWalkSpeed = FMath::Max(100.f, MaxSpeed(bBall) * 100.f);
+	// acceleration from pace and agility (Burst adds a kick), dulled by tiredness and by the ball at the feet
+	const float Acc01 = (Data.Pace * 0.55f + Data.Agility * 0.45f) / 100.f;
+	float Accel = FMath::Lerp(900.f, 1750.f, Acc01) * (0.72f + 0.28f * Stamina) * (1.f + 0.22f * Data.Style(EFootieStyle::Burst));
+	if (bBall) Accel *= 0.9f;
+	M->MaxAcceleration = Accel;
+	M->BrakingDecelerationWalking = Accel * 1.25f;
 	FVector2D Want = WantVel;
 	if (bKicking || bDiving) Want *= 0.2f;
 	if (Stun > 0) Want *= 0.45f;
+	// momentum: a running player can only bend his run so fast; a hard turn means planting and braking first
+	const float CS = Vel.Size(), WS0 = Want.Size();
+	if (CS > 2.5f && WS0 > 0.1f && !bKicking && !bDiving)
+	{
+		const FVector2D CD = Vel / CS, WD = Want / WS0;
+		const float Ang = FMath::RadiansToDegrees(FMath::Atan2(CD.X * WD.Y - CD.Y * WD.X, FVector2D::DotProduct(CD, WD)));
+		float Rate = FMath::Lerp(620.f, 200.f, FMath::Clamp((CS - 2.5f) / 6.f, 0.f, 1.f)) * FMath::Lerp(0.8f, 1.22f, Data.Agility / 100.f);
+		if (bBall) Rate *= FMath::Lerp(0.78f, 1.05f, Data.Dribbling / 100.f);
+		if (FMath::Abs(Ang) > 115.f) Want = CD * FMath::Min(WS0, CS) * 0.15f;          // plant: bleed speed before turning back
+		else { const float Step = FMath::Clamp(Ang, -Rate * Dt, Rate * Dt); Want = CD.GetRotated(Step) * WS0; }
+	}
 	const float WS = Want.Size();
 	if (WS > 0.05f && Match)
 	{
 		const FVector Dir = Match->PitchDirToWorld(Want / WS);
 		AddMovementInput(Dir, FMath::Clamp(WS / (M->MaxWalkSpeed / 100.f), 0.f, 1.f));
 	}
+	M->RotationRate = FRotator(0, bBall ? 560.f : 720.f, 0);
 	// explicit facing (jockeying, receiving, keeper) overrides "face movement"
 	M->bOrientRotationToMovement = !WantFaceYaw.IsSet() && !bKicking;
 	if ((WantFaceYaw.IsSet() || bKicking) && Match)
@@ -212,9 +231,16 @@ void AFootiePlayer::ApplySteering(float Dt)
 		const FRotator R = FMath::RInterpConstantTo(GetActorRotation(), FRotator(0, TargetYaw, 0), Dt, bKickTurn ? 1000.f : 540.f);
 		SetActorRotation(R);
 	}
+	// stamina: sprints drain it, it comes back at a jog; over the match the legs tire (Fitness caps the recovery)
+	const float Eng = 1.f - 0.35f * Data.Style(EFootieStyle::Engine) / 1.6f * 1.6f;
+	if (Match)
+	{
+		const float DClock = FMath::Max(0.f, Match->Clock - LastClock); LastClock = Match->Clock;
+		if (DClock < 5.f) Fitness = FMath::Max(0.35f, Fitness - DClock * 0.0042f * FMath::Clamp(Eng, 0.4f, 1.f) * (bSprinting ? 1.4f : 1.f));
+	}
 	bSprinting = bSprinting && Stamina > 0.05f;
-	if (bSprinting && Speed() > 6.f) Stamina = FMath::Max(0.f, Stamina - Dt * 0.028f);
-	else Stamina = FMath::Min(1.f, Stamina + Dt * (Speed() < 3.f ? 0.03f : 0.012f));
+	if (bSprinting && Speed() > 6.f) Stamina = FMath::Max(0.f, Stamina - Dt * 0.03f * FMath::Clamp(Eng, 0.4f, 1.f));
+	else Stamina = FMath::Min(Fitness, Stamina + Dt * (Speed() < 3.f ? 0.03f : 0.012f));
 }
 
 void AFootiePlayer::StartKick(EFootieKick Kind, float Lead, bool bLeftFoot, TFunction<void()> OnHit)

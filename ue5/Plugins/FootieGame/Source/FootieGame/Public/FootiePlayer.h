@@ -41,6 +41,10 @@ public:
 	TOptional<float> WantFaceYaw;      // pitch-space yaw (radians), else face movement
 	TOptional<float> KickFaceYaw;      // world yaw (deg) to turn into while a kick winds up
 	int32 Yellows = 0;
+	// match rating (6.0 start) and contributions
+	float Rating = 6.f; int32 Goals = 0, Assists = 0;
+	// long-term tiredness over the match: stamina never recovers above it
+	float Fitness = 1.f, LastClock = 0.f;
 	// skill moves: for SkillTimer seconds the player moves along SkillDir at SkillSpeed with the ball glued to the foot
 	float SkillTimer = 0.f, SkillSpeed = 0.f, SkillCool = 0.f; FVector2D SkillDir = FVector2D::ZeroVector; bool bSkillFace = false;
 	float MaxSpeed(bool bWithBall) const;

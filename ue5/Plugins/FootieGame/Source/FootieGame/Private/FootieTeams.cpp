@@ -27,6 +27,40 @@ namespace
 		TEXT("Hartley"), TEXT("Ivanov"), TEXT("Jovic"), TEXT("Keane"), TEXT("Lemaire"), TEXT("Marin"), TEXT("Navarro"), TEXT("Oduya"), TEXT("Petrov"), TEXT("Romero"), TEXT("Sorensen"),
 		TEXT("Tanaka"), TEXT("Vidal"), TEXT("Wallace"), TEXT("Zubiri") };
 
+	const EFootieTactic ClubTactic[] = { EFootieTactic::HighPress, EFootieTactic::Possession, EFootieTactic::Direct, EFootieTactic::Counter, EFootieTactic::WingPlay, EFootieTactic::Balanced };
+
+	using S = EFootieStyle;
+	// playstyle pools per position: who tends to have which signature abilities
+	TArray<EFootieStyle> StylePool(EFootieRole R)
+	{
+		switch (R)
+		{
+		case EFootieRole::GK: return { S::Reflexes, S::Claimer, S::Pinger };
+		case EFootieRole::CB: return { S::Anticipate, S::Bruiser, S::Aerial, S::Slider, S::Interceptor, S::Pinger };
+		case EFootieRole::FB: return { S::Burst, S::Whip, S::Engine, S::Interceptor, S::Slider };
+		case EFootieRole::DM: return { S::Interceptor, S::Anticipate, S::Pinger, S::Engine, S::Bruiser, S::PressProof };
+		case EFootieRole::CM: return { S::Maestro, S::Pinger, S::Velvet, S::PressProof, S::Engine, S::Curler };
+		case EFootieRole::AM: return { S::Maestro, S::Velvet, S::Trickster, S::Curler, S::PressProof };
+		case EFootieRole::ST: return { S::Poacher, S::Rocket, S::Aerial, S::Burst, S::Velvet, S::Curler, S::Bruiser };
+		default: return { S::Burst, S::Trickster, S::Whip, S::Curler, S::Velvet };
+		}
+	}
+	TArray<EFootiePlayRole> RolePool(EFootieRole R)
+	{
+		using P = EFootiePlayRole;
+		switch (R)
+		{
+		case EFootieRole::GK: return { P::SweeperKeeper, P::LineKeeper };
+		case EFootieRole::CB: return { P::Stopper, P::BallPlayingDefender };
+		case EFootieRole::FB: return { P::OverlappingBack, P::HoldingBack };
+		case EFootieRole::DM: return { P::Anchor, P::Playmaker };
+		case EFootieRole::CM: return { P::BoxToBox, P::Playmaker };
+		case EFootieRole::AM: return { P::Playmaker, P::BoxToBox };
+		case EFootieRole::ST: return { P::Poacher, P::TargetForward, P::FalseNine };
+		default: return { P::WideRunner, P::InsideForward };
+		}
+	}
+
 	FLinearColor Hex(const TCHAR* H) { return FLinearColor(FColor::FromHex(H)); } // sRGB -> linear
 
 	EFootieRole RoleOf(const FString& P)
@@ -66,20 +100,53 @@ FFootieTeamDef FootieTeams::Get(int32 I)
 	const FString Form = C.Formation;
 	const FSlot* Slots = Form == TEXT("4-4-2") ? F442 : Form == TEXT("4-2-3-1") ? F4231 : F433;
 	FRandomStream R(C.Id[0] * 7919 + C.Id[2] * 31);
-	TSet<int32> Used;
-	for (int32 i = 0; i < 11; ++i)
+	TSet<int32> Used; TSet<FString> Taken;
+	T.Tactic = ClubTactic[((I % Num()) + Num()) % Num()];
+	auto Make = [&](const FString& Pos, const FVector2D& Anchor, int32 Number)
 	{
-		const FString Pos = Slots[i].Pos;
 		FFootiePlayerData D;
-		D.Role = RoleOf(Pos); D.Anchor = FVector2D(Slots[i].X, Slots[i].Y); D.Number = NumberFor(Pos, Used, i);
-		D.Name = Last[R.RandRange(0, UE_ARRAY_COUNT(Last) - 1)];
+		D.Role = RoleOf(Pos); D.Anchor = Anchor; D.Number = Number;
+		do D.Name = Last[R.RandRange(0, UE_ARRAY_COUNT(Last) - 1)]; while (Taken.Contains(D.Name)); // no two players share a surname
+		Taken.Add(D.Name);
 		const int32 Base = C.Ovr + FMath::RoundToInt((R.FRand() - 0.5f) * 8);
 		const bool Att = D.Role == EFootieRole::ST || D.Role == EFootieRole::W || D.Role == EFootieRole::AM;
 		const bool Def = D.Role == EFootieRole::CB || D.Role == EFootieRole::FB || D.Role == EFootieRole::DM;
 		auto A = [&](int32 K) { return FMath::Clamp(FMath::RoundToInt(Base + K + (R.FRand() - 0.5f) * 10), 45, 97); };
 		D.Pace = A(Att ? 6 : Def ? -4 : 0); D.Shooting = A(Att ? 6 : Def ? -16 : -4); D.Passing = A(Pos.Contains(TEXT("M")) ? 6 : 0);
 		D.Dribbling = A(Att ? 6 : Def ? -10 : 2); D.Defending = A(Def ? 8 : Att ? -22 : -4); D.Keeping = D.Role == EFootieRole::GK ? A(4) : 20;
-		T.Players.Add(D);
+		D.Physical = A(D.Role == EFootieRole::CB || D.Role == EFootieRole::ST || D.Role == EFootieRole::DM ? 6 : D.Role == EFootieRole::W ? -8 : -2);
+		D.Agility = A(Att || D.Role == EFootieRole::WM ? 6 : D.Role == EFootieRole::CB ? -10 : 0);
+		D.WeakFoot = FMath::Clamp(2 + R.RandRange(0, 3) - (R.FRand() < 0.2f ? 1 : 0), 1, 5);
+		D.bLeftFooted = R.FRand() < 0.27f || Pos.StartsWith(TEXT("L"));
+		const TArray<EFootiePlayRole> Roles = RolePool(D.Role);
+		D.PlayRole = Roles[R.RandRange(0, Roles.Num() - 1)];
+		// two playstyles, a third for good players, a fourth for stars; one of them elite for the best
+		TArray<EFootieStyle> Pool = StylePool(D.Role);
+		const int32 Ovr = D.Overall();
+		const int32 N = FMath::Min(Pool.Num(), 2 + (Ovr >= 80 ? 1 : 0) + (Ovr >= 87 ? 1 : 0));
+		for (int32 k = 0; k < N; ++k)
+		{
+			const int32 Pick = R.RandRange(0, Pool.Num() - 1);
+			D.Styles |= 1 << (int32)Pool[Pick];
+			if (k == 0 && Ovr >= 84 && R.FRand() < 0.75f) D.Elite |= 1 << (int32)Pool[Pick];
+			Pool.RemoveAt(Pick);
+		}
+		return D;
+	};
+	for (int32 i = 0; i < 11; ++i)
+	{
+		const FString Pos = Slots[i].Pos;
+		T.Players.Add(Make(Pos, FVector2D(Slots[i].X, Slots[i].Y), NumberFor(Pos, Used, i)));
+	}
+	// the bench: a keeper, a defender, two midfielders and a forward
+	const TCHAR* BenchPos[] = { TEXT("GK"), TEXT("CB"), TEXT("CM"), TEXT("RW"), TEXT("ST") };
+	for (int32 b = 0; b < 5; ++b)
+	{
+		int32 N = 12 + b; while (Used.Contains(N)) ++N; Used.Add(N);
+		FFootiePlayerData D = Make(BenchPos[b], FVector2D(0.4f, 0.f), N);
+		auto Drop = [](int32& V) { V = FMath::Max(45, V - 3); };
+		Drop(D.Pace); Drop(D.Shooting); Drop(D.Passing); Drop(D.Dribbling); Drop(D.Defending); if (D.Role == EFootieRole::GK) Drop(D.Keeping);
+		T.Bench.Add(D);
 	}
 	return T;
 }
@@ -99,4 +166,47 @@ void FootieTeams::ResolveKitClash(const FFootieTeamDef& Home, FFootieTeamDef& Aw
 	{
 		Away.Shirt = Away.AwayShirt; Away.Shorts = Away.AwayShorts; Away.Alt = Away.AwayAlt; Away.Pattern = 0; // change kits are plain
 	}
+}
+
+// ---------------------------------------------------------------- names
+const TCHAR* Footie::StyleName(EFootieStyle S)
+{
+	static const TCHAR* N[] = { TEXT("Curler"), TEXT("Rocket"), TEXT("Poacher's Instinct"), TEXT("Trickster"), TEXT("Burst"), TEXT("Velvet Touch"),
+		TEXT("Press Proof"), TEXT("Maestro"), TEXT("Pinger"), TEXT("Whipped Delivery"), TEXT("Reader"), TEXT("Clean Slide"), TEXT("Interceptor"),
+		TEXT("Bruiser"), TEXT("Engine"), TEXT("Aerial Threat"), TEXT("Cat Reflexes"), TEXT("Commands the Box") };
+	return N[FMath::Clamp((int32)S, 0, (int32)EFootieStyle::Count - 1)];
+}
+const TCHAR* Footie::StyleShort(EFootieStyle S)
+{
+	static const TCHAR* N[] = { TEXT("CRL"), TEXT("RKT"), TEXT("PCH"), TEXT("TRK"), TEXT("BST"), TEXT("VLV"), TEXT("PRF"), TEXT("MST"), TEXT("PNG"),
+		TEXT("WHP"), TEXT("RDR"), TEXT("SLD"), TEXT("INT"), TEXT("BRU"), TEXT("ENG"), TEXT("AIR"), TEXT("CAT"), TEXT("CMD") };
+	return N[FMath::Clamp((int32)S, 0, (int32)EFootieStyle::Count - 1)];
+}
+const TCHAR* Footie::StyleDesc(EFootieStyle S)
+{
+	static const TCHAR* N[] = { TEXT("Finesse shots curl more and stay on target"), TEXT("Driven shots fly faster and rarely balloon"),
+		TEXT("Calmer finishes inside the box, first time too"), TEXT("Quicker, sharper skill moves that fool defenders"), TEXT("Explosive acceleration"),
+		TEXT("Kills the ball dead and takes it in stride"), TEXT("Pressure barely affects touches, passes and shots"), TEXT("Crisp, accurate passing, even first time"),
+		TEXT("Long and lofted passes land on the spot"), TEXT("Fast, curling crosses"), TEXT("Standing tackles win the ball cleanly"),
+		TEXT("Slide tackles win the ball with fewer fouls"), TEXT("Reads passes and reaches further to cut them out"), TEXT("Wins shoulder-to-shoulder duels"),
+		TEXT("Tires much more slowly"), TEXT("Wins headers and directs them powerfully"), TEXT("Reacts faster and reaches further on saves"),
+		TEXT("Claims crosses and holds shots") };
+	return N[FMath::Clamp((int32)S, 0, (int32)EFootieStyle::Count - 1)];
+}
+const TCHAR* Footie::RoleName(EFootiePlayRole R)
+{
+	static const TCHAR* N[] = { TEXT(""), TEXT("Poacher"), TEXT("Target Forward"), TEXT("False Nine"), TEXT("Inside Forward"), TEXT("Wide Runner"),
+		TEXT("Playmaker"), TEXT("Box-to-Box"), TEXT("Anchor"), TEXT("Stopper"), TEXT("Ball-Playing Defender"), TEXT("Overlapping Back"),
+		TEXT("Holding Back"), TEXT("Sweeper Keeper"), TEXT("Line Keeper") };
+	return N[FMath::Clamp((int32)R, 0, (int32)EFootiePlayRole::Count - 1)];
+}
+const TCHAR* Footie::TacticName(EFootieTactic T)
+{
+	static const TCHAR* N[] = { TEXT("Balanced"), TEXT("Possession"), TEXT("Counter-attack"), TEXT("Direct"), TEXT("Wing play"), TEXT("High press") };
+	return N[FMath::Clamp((int32)T, 0, (int32)EFootieTactic::Count - 1)];
+}
+const TCHAR* Footie::PosName(EFootieRole R)
+{
+	static const TCHAR* N[] = { TEXT("GK"), TEXT("CB"), TEXT("FB"), TEXT("DM"), TEXT("CM"), TEXT("WM"), TEXT("AM"), TEXT("W"), TEXT("ST") };
+	return N[FMath::Clamp((int32)R, 0, 8)];
 }
