@@ -6,6 +6,32 @@ Status: builds and plays in UE 5.8 (tested with the Third Person mannequins, the
 
 What's in a match: a setup screen (six fictional clubs in 4-4-2, 4-3-3 or 4-2-3-1, difficulty, length, play or watch CPU vs CPU), the full ruleset, slow-motion goal replays, half-time and full-time stats with rematch, a pause menu, generated stadium sound (crowd that swells with the play, whistles, kicks, net, woodwork, roar, "ooh", boos), and a dressed ground: nets, corner flags, advertising boards, floodlight towers and a crowd of instanced character models (Nanite, thousands of fans in their club colours) seated on the slopes around the pitch, cheering in waves round the ground when it gets loud.
 
+The pitch is alive. The turf is one generated material:
+- Mowing stripes light and darken with the viewing angle, and a slow wind sheen moves across them.
+- The colour is patchy, with a fine blade grain and a worn goalmouth.
+- The lines are painted into the grass.
+
+As the match is played, the game paints a wear map over it:
+- Grass flattens where players run and springs back over about 20 seconds.
+- The ball and the players leave darker trails through the dew.
+- Slides, kicks and keeper dives tear up soil, and the scuffs stay.
+
+Kicks, slides, dives and hard bounces throw up grass chips and clods. Under close cameras (replays, celebrations), layers of grass blades give the turf real depth. The blades sway a little and lie flat where the grass is worn.
+
+Two big screens, modelled in Blender, stand on the far corners at the top of the stands. They show:
+- a live camera that follows the ball, with the score and clock
+- a takeover on every goal, with flashing team colours, GOAL! and the scorer
+- replays, cards and saves
+- half-time and full-time stats
+- both crests before kick-off
+
+The on-screen scoreboard is styled like a TV broadcast:
+- **Scorebug:** club crests, kit-colour bars and a live possession strip.
+- **Goals:** the score pops and flashes, a goal sting names the scorer, and confetti falls.
+- **Clock:** an added-time tab slides out of it.
+- **Banners:** match events wipe across the screen; cards show the card itself.
+- **Stats:** half-time and full-time stats build up row by row, with comparison bars.
+
 Goals have round posts and crossbar, thin stanchions and a see-through mesh net with a sloping back (the ball physics follows the same net shape). Keepers dive at full stretch. The advertising boards carry invented sponsors and rotate like LED boards.
 
 Play: hold-to-charge passing (tap for an assisted pass to feet, hold for a driven one), standing and sliding tackles, chips, finesse shots, through balls, crosses, jockeying and calling a press. The referee books reckless challenges and sends players off (a second yellow, or a dangerous lunge or professional foul), and plays advantage when the fouled side keeps the ball. At throw-ins, corners, free kicks, goal kicks and penalties the players run to their positions; the taker steps up to the ball before the restart is taken. Skill moves: drag-back, body feint (wrong-foots defenders in front), knock-on and fake shot; the AI uses them too, more often with better dribblers.
@@ -13,6 +39,7 @@ Play: hold-to-charge passing (tap for an assisted pass to feet, hold for a drive
 Players: 22 realistic footballers built as MetaHumans, with 16 outfield looks and 2 keepers. The looks mix faces, skin tones, hair and facial hair, and are shared out across both sides. Each wears a match kit in the club colours:
 - Club shirts are striped, hooped, halved, sashed or plain; change kits are plain.
 - The shirts have the look of polyester mesh, a ribbed collar and cuffs, and side piping on plain shirts.
+- The shirts are cut like fitted match jerseys, close over the chest, back and sleeves, with the hem left loose over the shorts.
 - Each club has its own invented crest and chest sponsor, and every shirt carries a kit-maker mark and league patches on both sleeves.
 - Each player's surname and number are on the back, with the number again on the shorts. Print colours are picked to contrast with the shirt.
 - Shorts have side stripes, and socks carry two stripes. Every player has boots, and the keepers wear gloves. The players are animated by the same mannequin skeleton that runs the locomotion, kicks and dives.
@@ -34,6 +61,9 @@ Controllers: any Xbox pad (XInput) and PlayStation DualShock 4 / DualSense / Dua
 | `Tools/make_kit_overlay.py` | Editor Python script: makes `M_KitOverlay`, which paints the jersey (pattern, collar, cuffs, crest, sponsor, name, number, patches), socks, boots and keeper gloves on the MetaHumans. |
 | `Tools/make_kit_textures.ps1`, `Kits/` | Draws the kit graphics (number and name lettering, invented crests and sponsors, polyester mesh normal map). `Kits/` holds its output. |
 | `Tools/import_kit_textures.py` | Editor Python script: imports `Kits/*.png` into `/Game/Footie/Kits` with the right compression. |
+| `Tools/fit_outfits.py` | Editor Python script: tightens each built MetaHuman's shirt and shorts toward its body (a fitted jersey cut). Backs the outfits up to `/Game/_Backup/Outfits` first. |
+| `Tools/make_pitch_assets.py` | Editor Python script: makes the living-pitch materials (`M_Pitch`, `M_PitchShell`, `M_GrassBit`) and render targets, the big-screen material, and imports `SM_BigScreen`. |
+| `Blender/make_bigscreen.py`, `Blender/SM_BigScreen.fbx` | Blender script that models the stadium big screen (LED housing, sun hood, lattice legs, walkway), and its exported FBX. |
 | `Plugins/FootieGame/Source/FootieGameEditor` | Editor module with `FootieCrowdBaker.BakePosedMesh` (skeletal mesh + animation frame -> Nanite static mesh). |
 
 ## Setup
@@ -49,11 +79,13 @@ Controllers: any Xbox pad (XInput) and PlayStation DualShock 4 / DualSense / Dua
    - Run `Tools/make_metahuman_squad.py` (Tools, Execute Python Script).
    - It builds the looks listed in `footie_squad.json` into `/Game/Footie/MetaHumans/Players` and `/Keepers`. It takes about 4 minutes per look.
    - It skips looks that are already built. On a 16 GB machine, restart the editor every few looks.
+   - Run `Tools/fit_outfits.py` to give the built shirts a fitted cut (about 20 s per look). It reads `fit_args.json` next to it, a list such as `{"chars": ["Players/MHC_Cameron", "Keepers/MHC_Victor"]}`. Each look's MetaHuman source must still be in `/Game/Footie/MetaHumans/Source`, because the built body has the skin under the shirt removed and the full body comes from the source. Add `"restore": true` to put the original loose outfits back.
    - Add `r.GPUSkin.UnlimitedBoneInfluences=True` and `r.GPUSkin.Support16BitBoneIndex=True` under `[/Script/Engine.RendererSettings]` in `Config/DefaultEngine.ini`.
 
    Without these, players use the Third Person mannequins.
-9. **Defaults.** Optional: in Project Settings, Maps & Modes, set the Editor Startup Map and Game Default Map to the stadium level and the Default GameMode to `FootieGameMode`. For packaged builds, add `/Game/Mocap/Mannequin`, `/Game/Footie/Audio`, `/Game/Footie/Crowd`, `/Game/Footie/Stadium`, `/Game/Footie/Kits` and `/Game/Footie/MetaHumans` to "Additional Asset Directories to Cook", because the match actor finds those assets by path.
-10. **Play.** Press Play. The setup screen comes up first (skipped when the actor's `bAutoplay` is set, or turn off `bShowMenu`).
+9. **Pitch and big screens.** Run `Tools/make_pitch_assets.py` in the editor. To change the screen model, edit `Blender/make_bigscreen.py`, run `blender --background --factory-startup --python Blender/make_bigscreen.py`, then run the script again. Without these assets the pitch falls back to plain coloured stripes and line boxes, and there are no big screens. Turn the screens off with the actor's `bBigScreens`.
+10. **Defaults.** Optional: in Project Settings, Maps & Modes, set the Editor Startup Map and Game Default Map to the stadium level and the Default GameMode to `FootieGameMode`. For packaged builds, add `/Game/Mocap/Mannequin`, `/Game/Footie/Audio`, `/Game/Footie/Crowd`, `/Game/Footie/Stadium`, `/Game/Footie/Kits` and `/Game/Footie/MetaHumans` to "Additional Asset Directories to Cook", because the match actor finds those assets by path.
+11. **Play.** Press Play. The setup screen comes up first (skipped when the actor's `bAutoplay` is set, or turn off `bShowMenu`).
 
 | Keyboard | Gamepad | Action |
 |---|---|---|

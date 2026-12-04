@@ -14,6 +14,8 @@ class UAudioComponent;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 class UMaterialInterface;
+class AFootiePitchFX;
+class AFootieBigScreen;
 
 UENUM()
 enum class EFootieState : uint8 { Menu, Restart, Play, Stopped, Goal, Replay, HalfTime, FullTime };
@@ -109,6 +111,8 @@ public:
 	// Fictional sponsors on the advertising boards, rotating like LED boards every BoardCycleSeconds.
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bSponsorBoards = true;
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium", meta = (ClampMin = 0)) float BoardCycleSeconds = 9.f;
+	// Two big screens on the far corners at the top of the stands (live feed, score, goal takeovers).
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bBigScreens = true;
 	// Spectators placed on the slopes around the pitch (e.g. the sides of a landscape bowl).
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bCrowd = true;
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium", meta = (ClampMin = 0.8, ClampMax = 6)) float CrowdSpacing = 1.5f; // meters between seats
@@ -135,6 +139,8 @@ public:
 	UPROPERTY() AFootieBall* Ball = nullptr;
 	UPROPERTY() ACameraActor* BroadcastCam = nullptr;
 	UPROPERTY() AFootiePlayer* Controlled = nullptr;
+	UPROPERTY() AFootiePitchFX* PitchFX = nullptr;          // living turf: wear map, spray, grass blades
+	UPROPERTY() TArray<AFootieBigScreen*> BigScreens;
 	EFootieState State = EFootieState::Restart;
 	float Clock = 0.f, Added = 2.f; int32 Half = 1;
 	FString Banner; float BannerTime = 0.f; FLinearColor BannerTint = FLinearColor(0.02f, 0.03f, 0.06f);
@@ -157,6 +163,8 @@ public:
 	void RestartMatch();
 	void QuitToMenu();
 	bool IsReplaying() const { return State == EFootieState::Replay; }
+	int32 ScorerTeam() const { return LastScorerTeam; }   // team index of the latest goal
+	float TimeInState() const { return StateTime; }
 	TArray<FString> PanelOptions() const;
 
 	void SetInput(const FFootieInput& In) { Input = In; }
@@ -174,6 +182,10 @@ public:
 	void NoteAnim(AFootiePlayer* P, UAnimSequenceBase* Anim, float StartAt);
 	// testing / Blueprint hook: give the ball to the player the human controls
 	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugGiveBallToControlled();
+	// testing: score for a team (0 home, 1 away), as if their striker had just put it in
+	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugGoal(int32 TeamIndex);
+	// testing: a burst of turf and a scuff at the ball
+	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugSpray();
 
 protected:
 	void BeginPlay() override;

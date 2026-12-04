@@ -26,6 +26,8 @@
 #include "ProceduralMeshComponent.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Blueprint.h"
+#include "FootiePitchFX.h"
+#include "FootieBigScreen.h"
 
 using namespace Footie;
 
@@ -267,12 +269,19 @@ void AFootieMatch::BuildPitch()
 {
 	const FLinearColor White(0.85f, 0.85f, 0.85f);
 	// playable slab (with collision) incl. run-off, then mowing stripes and lines on top
+	bool bLiving = false;
 	if (AActor* Slab = SpawnBox(FVector(0, 0, -0.25f), FVector(2 * HalfL + 16, 2 * HalfW + 14, 0.5f), GrassA * 0.85f))
 	{
 		UStaticMeshComponent* M = Cast<AStaticMeshActor>(Slab)->GetStaticMeshComponent();
 		M->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 		M->SetCollisionProfileName(TEXT("BlockAll"));
+		// the living turf paints stripes, lines and wear itself; without its assets, fall back to coloured boxes
+		FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		PitchFX = GetWorld()->SpawnActor<AFootiePitchFX>(AFootiePitchFX::StaticClass(), PitchToWorld, SP);
+		bLiving = PitchFX && PitchFX->Init(this, M);
+		if (!bLiving && PitchFX) { PitchFX->Destroy(); PitchFX = nullptr; }
 	}
+	if (bLiving) { for (int32 S = -1; S <= 1; S += 2) BuildGoal(S); return; }
 	for (int32 i = 0; i < 20; ++i)
 		SpawnBox(FVector(-HalfL + 5.25f * (i + 0.5f), 0, 0.002f), FVector(5.25f, 2 * HalfW, 0.004f), (i % 2) ? GrassA : GrassB);
 	auto Line = [&](float X0, float Y0, float X1, float Y1)
@@ -403,6 +412,33 @@ void AFootieMatch::DressStadium()
 	for (int32 S = -1; S <= 1; S += 2)
 		for (float Y = -HalfW + 3; Y < HalfW - 2; Y += 6.f)
 			if (FMath::Abs(Y) > GoalHalfW + 3) AddBoard(FVector(S * (HalfL + 5.5f), Y, 0.45f), FVector(0.08f, 5.9f, 0.9f), FVector2D(-S, 0));
+	// big screens on the far corners, at the top of the stands, turned to the centre spot
+	if (bBigScreens && LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Footie/Stadium/SM_BigScreen.SM_BigScreen")))
+		for (int32 k = 0; k < 2; ++k)
+		{
+			const FVector2D Corner(k == 0 ? -HalfL : HalfL, HalfW), Dir = Corner.GetSafeNormal();
+			const float PitchZ = PitchToWorld.GetLocation().Z;
+			FVector2D Best = Corner + Dir * 25.f; float BestH = 0.f;
+			FCollisionQueryParams Q(TEXT("FootieScreen"), false, this);
+			for (float D = 10.f; D < CrowdRadius; D += 4.f)
+			{
+				const FVector2D P = Corner + Dir * D;
+				const FVector W = PitchToWorldPos(FVector(P.X, P.Y, 0));
+				FHitResult Hit;
+				if (!GetWorld()->LineTraceSingleByObjectType(Hit, W + FVector(0, 0, 20000), W - FVector(0, 0, 20000), FCollisionObjectQueryParams(ECC_WorldStatic), Q)) continue;
+				const float Hm = (Hit.ImpactPoint.Z - PitchZ) / 100.f;
+				if (Hm > BestH) { BestH = Hm; Best = P; }
+				if (Hm >= CrowdMaxHeight - 1.f) break; // the rim of the bowl
+			}
+			const FVector At = PitchToWorldPos(FVector(Best.X, Best.Y, BestH - 0.5f));
+			const float Yaw = (PitchToWorldPos(FVector::ZeroVector) - At).GetSafeNormal2D().Rotation().Yaw + 90.f; // the face looks down local -Y
+			FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AFootieBigScreen* BS = GetWorld()->SpawnActor<AFootieBigScreen>(AFootieBigScreen::StaticClass(), At, FRotator(0, Yaw, 0), SP))
+			{
+				BS->Init(this, k == 0);
+				BigScreens.Add(BS);
+			}
+		}
 	// floodlight towers at the corners, heads angled at the centre spot
 	if (bFloodlights)
 		for (int32 SX = -1; SX <= 1; SX += 2) for (int32 SY = -1; SY <= 1; SY += 2)
@@ -2146,4 +2182,19 @@ void AFootieMatch::DebugGiveBallToControlled()
 	State = EFootieState::Play; RestartTarget.Reset(); RestartFace.Reset(); Pending = nullptr;
 	Ball->Place(Controlled->Pos.X + Controlled->Forward().X * 0.4f, Controlled->Pos.Y + Controlled->Forward().Y * 0.4f);
 	GainPossession(Controlled);
+}
+
+void AFootieMatch::DebugGoal(int32 TeamIndex)
+{
+	const int32 T = FMath::Clamp(TeamIndex, 0, 1);
+	if (!Ball || Teams[T].Players.Num() == 0 || State == EFootieState::Menu) return;
+	Ball->LastTouch = Teams[T].Players.Last();
+	Goal(Teams[T].Dir);
+}
+
+void AFootieMatch::DebugSpray()
+{
+	if (!PitchFX || !Ball) return;
+	PitchFX->Spray(Ball->Pos, FVector2D(1, 0.3f), 1.f, 40, 6);
+	PitchFX->Stamp(FVector2D(Ball->Pos.X, Ball->Pos.Y), 0.6f, FLinearColor(0.6f, 0.6f, 0.5f));
 }
