@@ -906,7 +906,7 @@ void AFootieMatch::BallEvents()
 		LastPostSfx = T;
 		Sfx(PostSound, 0.9f); Sfx(OohSound, 0.9f);
 		Flash(Ball->Pos.Z > GoalH - 0.15f ? TEXT("OFF THE BAR!") : TEXT("OFF THE POST!"), 1.4f);
-		Excite = FMath::Max(Excite, 0.85f);
+		Excite = FMath::Max(Excite, 0.85f); Shake(0.5f); Rumble(0.6f, 0.25f);
 	}
 	if (Ball->bHitNet && T - LastNetSfx > 0.5) { LastNetSfx = T; Sfx(NetSound, 0.8f); }
 	// a shot just wide or over: the crowd goes "ooh"
@@ -1454,6 +1454,7 @@ void AFootieMatch::Dribble(AFootiePlayer* O, float Dt)
 	}
 	const bool bShield = ND < 1.8f && !O->bSprinting && !bSkill;
 	FVector2D Target = O->Pos + (bSkill ? O->SkillDir * (0.36f + Sp * 0.035f) : F * (0.38f + Sp * 0.045f));
+	if (O->bKicking) Target += FVector2D(-F.Y, F.X) * 0.1f; // set the ball up on the striking foot's line (the clips strike right-footed)
 	if (bShield) Target += Shield * (0.12f + 0.1f * Drib + 0.06f * Sty(O, EFootieStyle::PressProof));
 	O->TouchTimer -= Dt;
 	if (O->bKicking || Sp < 2.2f || bSkill)
@@ -1609,7 +1610,7 @@ void AFootieMatch::Saves()
 				Flash(TEXT("SAVED!"), 1.2f); Sfx(OohSound, 0.9f); KickSfx(0.4f);
 				Say(FString::Printf(TEXT("What a save from %s!"), *GK->Data.Name), 3.f);
 			}
-			Rate(GK, 0.35f); if (Sty(GK, EFootieStyle::Reflexes) > 0) Proc(GK, EFootieStyle::Reflexes);
+			Rate(GK, 0.35f); Shake(0.3f); if (Sty(GK, EFootieStyle::Reflexes) > 0) Proc(GK, EFootieStyle::Reflexes);
 			LastShot.Team = -1; GK->SaveWill = -1; PassInfo = FPassInfo();
 		}
 	}
@@ -1716,6 +1717,7 @@ bool AFootieMatch::Pass(AFootiePlayer* P, AFootiePlayer* To, EFootieKick Kind, T
 		}
 		Ball->Kick(Vel, Spin, P); LastKicker = P; LastKickTime = Now(); LastTouchTeam = P->Team;
 		KickSfx(FMath::Clamp(Vel.Size() / 32.f, 0.f, 1.f));
+		if (P == Controlled) Rumble(bLofted ? 0.3f : 0.16f, 0.09f);
 		if (bCross && Sty(P, EFootieStyle::Whip) > 0) Proc(P, EFootieStyle::Whip);
 		else if (bLofted && Dist > 35.f && Sty(P, EFootieStyle::Pinger) > 0) Proc(P, EFootieStyle::Pinger);
 		else if (bThrough && Sty(P, EFootieStyle::Maestro) > 0) Proc(P, EFootieStyle::Maestro);
@@ -1773,6 +1775,8 @@ bool AFootieMatch::Shoot(AFootiePlayer* P, float AimY, float AimZ, float Power, 
 		for (int32 k = 0; k < 3 && Vel.Z / Vel.Size() > 0.38f && Speed < 36; ++k) { Speed = FMath::Min(36.f, Speed * 1.18f); Vel = AFootieBall::SolveShot(Ball->Pos, Tg, Speed, Spin); }
 		Ball->Kick(Vel, Spin, P); LastKicker = P; LastKickTime = Now(); LastTouchTeam = P->Team; PassInfo = FPassInfo(); OffsideSet.Reset();
 		KickSfx(0.6f + Power * 0.4f); LastShot.Team = P->Team; LastShot.At = Now();
+		if (Power > 0.8f) Shake(0.22f);
+		if (P == Controlled) Rumble(0.3f + 0.5f * Power, 0.18f);
 		const bool bOn = FMath::Abs(Tg.Y) < GoalHalfW && Tg.Z < GoalH;
 		T.Shots++; if (bOn) { T.OnTarget++; Rate(P, 0.1f); } else Rate(P, -0.04f);
 		if (bFinesse && Sty(P, EFootieStyle::Curler) > 0) Proc(P, EFootieStyle::Curler);
@@ -1818,7 +1822,7 @@ void AFootieMatch::StandingTackle(AFootiePlayer* D)
 			Ball->Holder = nullptr; O->Stun = 0.45f; LastTouchTeam = D->Team; Ball->LastTouch = D; KickSfx(0.25f);
 			const FVector2D F = D->Forward() * Rnd(2, 5) + FVector2D(Rnd(-1.5f, 1.5f), Rnd(-1.5f, 1.5f));
 			Ball->Vel = FVector(F.X, F.Y, 0);
-			Rate(D, 0.15f); Rate(O, -0.05f);
+			Rate(D, 0.15f); Rate(O, -0.05f); if (D == Controlled || O == Controlled) Rumble(0.5f, 0.2f);
 			Say(FString::Printf(TEXT("Well won by %s."), *D->Data.Name), 2.5f);
 			if (FMath::FRand() < 0.45f + 0.3f * FMath::Min(1.f, Sty(D, EFootieStyle::Anticipate))) GainPossession(D);
 			if (Sty(D, EFootieStyle::Anticipate) > 0) Proc(D, EFootieStyle::Anticipate);
@@ -1862,7 +1866,7 @@ void AFootieMatch::SlideTackle(AFootiePlayer* D)
 			+ 0.12f * Sty(D, EFootieStyle::Slider), 0.12f, 0.92f);
 		if (FMath::FRand() < PWin)
 		{
-			Rate(D, 0.18f); Rate(O, -0.05f); if (Sty(D, EFootieStyle::Slider) > 0) Proc(D, EFootieStyle::Slider);
+			Rate(D, 0.18f); Rate(O, -0.05f); if (D == Controlled || O == Controlled) Rumble(0.65f, 0.25f); if (Sty(D, EFootieStyle::Slider) > 0) Proc(D, EFootieStyle::Slider);
 			Say(FString::Printf(TEXT("Superb sliding challenge from %s!"), *D->Data.Name), 2.5f);
 			Ball->Holder = nullptr; O->Stun = 0.9f; LastTouchTeam = D->Team; Ball->LastTouch = D;
 			Ball->Kick(FVector(Aim.X, Aim.Y, 0.f) * Rnd(5.f, 10.f) + FVector(Rnd(-3, 3), Rnd(-3, 3), Rnd(0.f, 1.f)), FVector::ZeroVector, D);
@@ -2025,6 +2029,7 @@ void AFootieMatch::Goal(int32 Side)
 	T.Scorers.Add(FString::Printf(TEXT("%s %d'%s"), By ? *By->Data.Name : TEXT("?"), FMath::Min(90, FMath::CeilToInt(Clock)), bOwn ? TEXT(" (OG)") : TEXT("")));
 	State = EFootieState::Goal; StateTime = 0; Ball->Holder = nullptr; PassInfo = FPassInfo(); LastScorerTeam = Scorer;
 	Flash(TEXT("GOAL!"), 4.f);
+	Shake(1.f); Rumble(Scorer == UserTeam ? 1.f : 0.35f, Scorer == UserTeam ? 0.8f : 0.4f);
 	Sfx(RoarSound, 1.f); Sfx(NetSound, 0.9f); Excite = 1.f; GoalAt = Now(); LastShot.Team = -1;
 	Lower = FString::Printf(TEXT("%s%s  %d'   %s %d - %d %s"), By ? *By->Data.Name : TEXT("?"), bOwn ? TEXT(" (OG)") : TEXT(""), FMath::Min(90, FMath::CeilToInt(Clock)),
 		*Teams[0].Def.Short, Teams[0].Score, Teams[1].Score, *Teams[1].Def.Short);
@@ -2254,13 +2259,27 @@ void AFootieMatch::UpdateCamera(float Dt)
 	const FVector WP = PitchToWorldPos(Pos), WL = PitchToWorldPos(Look);
 	BroadcastCam->SetActorLocationAndRotation(FMath::VInterpTo(BroadcastCam->GetActorLocation(), WP, Dt, 4.f), (WL - WP).Rotation());
 	BroadcastCam->GetCameraComponent()->SetFieldOfView(Fov);
+	if (CamShake > 0.01f)
+	{
+		const float T = (float)Now() * 23.f;
+		const FVector O(FMath::PerlinNoise1D(T), FMath::PerlinNoise1D(T + 13.7f), FMath::PerlinNoise1D(T + 29.1f));
+		BroadcastCam->AddActorWorldRotation(FRotator(O.X, O.Y, O.Z * 0.5f) * CamShake * 1.1f);
+	}
+	CamShake *= FMath::Exp(-Dt * 4.f);
+}
+
+void AFootieMatch::Rumble(float Intensity, float Secs)
+{
+	if (bAutoplay) return;
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
+		PC->PlayDynamicForceFeedback(FMath::Clamp(Intensity, 0.f, 1.f), Secs, true, true, true, true);
 }
 
 // ====================================================================== replay
-void AFootieMatch::NoteAnim(AFootiePlayer* P, UAnimSequenceBase* Anim, float StartAt)
+void AFootieMatch::NoteAnim(AFootiePlayer* P, UAnimSequenceBase* Anim, float StartAt, float Rate)
 {
 	if (State == EFootieState::Replay || !bGoalReplays) return;
-	FReplayAnim E; E.T = Now(); E.P = P; E.Anim = Anim; E.Start = StartAt;
+	FReplayAnim E; E.T = Now(); E.P = P; E.Anim = Anim; E.Start = StartAt; E.Rate = Rate;
 	AnimEvents.Add(E);
 }
 
@@ -2349,7 +2368,7 @@ void AFootieMatch::ReplayTick(float Dt)
 	while (ReplayAnimIdx < AnimEvents.Num() && AnimEvents[ReplayAnimIdx].T <= ReplayT)
 	{
 		const FReplayAnim& E = AnimEvents[ReplayAnimIdx++];
-		if (E.P.IsValid() && E.Anim.IsValid()) E.P->PlayOneShot(E.Anim.Get(), E.Start, false);
+		if (E.P.IsValid() && E.Anim.IsValid()) E.P->PlayOneShot(E.Anim.Get(), E.Start, false, E.Rate);
 	}
 	// low pitch-side camera circling the ball
 	if (BroadcastCam)
@@ -2560,7 +2579,7 @@ void AFootieMatch::Duels(float Dt)
 			Ball->Holder = nullptr; H->Stun = 0.35f; LastTouchTeam = D->Team; Ball->LastTouch = D;
 			const FVector2D K = ((D->Pos - H->Pos).GetSafeNormal() * -0.3f + D->Forward()).GetSafeNormal() * Rnd(2.f, 4.f);
 			Ball->Vel = FVector(K.X, K.Y, 0);
-			Rate(D, 0.12f); Rate(H, -0.06f);
+			Rate(D, 0.12f); Rate(H, -0.06f); if (D == Controlled || H == Controlled) Rumble(0.45f, 0.18f);
 			if (Sty(D, EFootieStyle::Bruiser) > 0) Proc(D, EFootieStyle::Bruiser);
 			Say(FString::Printf(TEXT("%s muscles %s off the ball."), *D->Data.Name, *H->Data.Name), 2.5f);
 			return;
@@ -2584,7 +2603,9 @@ void AFootieMatch::Dress(AFootiePlayer* P, int32 Side, bool bNewLook)
 	// socks in the shirt colour (or the shorts colour when the shirt is very light), trimmed in the other
 	Kit.Socks = GK ? Shirt : (T.Def.Shirt.GetLuminance() > 0.6f ? T.Def.Shorts : T.Def.Shirt);
 	Kit.SockStripe = GK ? FLinearColor(0.03f, 0.03f, 0.03f) : (Kit.Socks.Equals(T.Def.Alt, 0.05f) ? T.Def.Shorts : T.Def.Alt);
-	Kit.Boots = (P->Data.Number % 3 == 0) ? FLinearColor(0.85f, 0.85f, 0.85f) : (P->Data.Number % 3 == 1 ? FLinearColor(0.02f, 0.02f, 0.02f) : T.Def.Alt * 0.8f);
+	static const FLinearColor BootPalette[] = { FLinearColor(0.02f, 0.02f, 0.02f), FLinearColor(0.85f, 0.85f, 0.85f), FLinearColor(1.f, 0.22f, 0.02f),
+		FLinearColor(0.02f, 0.2f, 0.95f), FLinearColor(0.45f, 0.95f, 0.04f), FLinearColor(0.75f, 0.02f, 0.05f), FLinearColor(0.9f, 0.62f, 0.02f) };
+	Kit.Boots = GK ? FLinearColor(0.02f, 0.02f, 0.02f) : BootPalette[(P->Data.Number * 3 + P->Data.Name.Len()) % UE_ARRAY_COUNT(BootPalette)];
 	Kit.Number = P->Data.Number; Kit.NameSlot = FootieTeams::NameSlot(P->Data.Name); Kit.Club = T.Def.Club;
 	Kit.bGloves = GK; Kit.Gloves = Side == 0 ? FLinearColor(0.9f, 0.9f, 0.9f) : FLinearColor(0.05f, 0.05f, 0.05f);
 	P->ApplyAppearance(Pool[K], Kit);

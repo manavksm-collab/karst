@@ -3,6 +3,7 @@
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Misc/Paths.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -79,6 +80,7 @@ void AFootiePlayer::EndPlay(const EEndPlayReason::Type Reason)
 
 void AFootiePlayer::ApplyAppearance(UClass* AppearanceClass, const FFootieKit& Kit)
 {
+	if (Boots) { Boots->DestroyComponent(); Boots = nullptr; }
 	if (!AppearanceClass || !GetWorld()) return;
 	if (Appearance) { Appearance->Destroy(); Appearance = nullptr; }
 	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn; SP.Owner = this;
@@ -173,6 +175,28 @@ void AFootiePlayer::ApplyAppearance(UClass* AppearanceClass, const FFootieKit& K
 			C->SetOverlayMaterial(O);
 		}
 	}
+	// boots: a shell made from this body's own feet (Tools/make_ball_and_boots.py), skinned like the feet,
+	// in the player's boot colour with a contrasting sole, side stripe and laces
+	const FString Dir = FPaths::GetPath(AppearanceClass->GetPathName()), N = FPaths::GetCleanFilename(Dir);
+	if (USkeletalMesh* BootMesh = LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("%s/SKM_%s_Boots.SKM_%s_Boots"), *Dir, *N, *N)))
+	{
+		USceneComponent* BodyComp = nullptr;
+		for (USkinnedMeshComponent* C : Parts) if (C->GetName().Contains(TEXT("Body"))) BodyComp = C;
+		Boots = NewObject<USkeletalMeshComponent>(Appearance, TEXT("Boots"));
+		Boots->SetSkeletalMesh(BootMesh);
+		Boots->SetupAttachment(BodyComp ? BodyComp : Appearance->GetRootComponent());
+		Boots->RegisterComponent();
+		Boots->SetLeaderPoseComponent(Driver, true);
+		Boots->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		if (UMaterialInstanceDynamic* M = Boots->CreateAndSetMaterialInstanceDynamic(0))
+		{
+			M->SetVectorParameterValue(TEXT("BootColor"), Kit.Boots);
+			M->SetVectorParameterValue(TEXT("SoleColor"), Contrasting({ Kit.Boots }, { White, Kit.Alt, Kit.Shirt }));
+			M->SetVectorParameterValue(TEXT("StripeColor"), Contrasting({ Kit.Boots }, { Kit.Alt, Kit.Shirt, White, Black }));
+			M->SetVectorParameterValue(TEXT("LaceColor"), Kit.Boots.GetLuminance() > 0.35f ? Black : White);
+			M->SetScalarParameterValue(TEXT("Scale"), Scale);
+		}
+	}
 }
 
 FVector2D AFootiePlayer::Forward() const
@@ -248,18 +272,43 @@ void AFootiePlayer::StartKick(EFootieKick Kind, float Lead, bool bLeftFoot, TFun
 	bKicking = true; KickTimer = Lead; PendingHit = MoveTemp(OnHit);
 	if (!Match) return;
 	// start the clip so its contact frame lines up with the hit
-	if (UAnimSequenceBase* Anim = Match->KickAnimFor(Kind)) PlayOneShot(Anim, FMath::Max(0.f, Match->KickContactTime - Lead));
+	// a side-foot pass is quick and short in the backswing, a driven shot is wound up: the clip's tempo follows,
+	// and it starts so that its contact frame lands exactly on the hit
+	float Rate = 1.f;
+	switch (Kind)
+	{
+	case EFootieKick::Pass: Rate = 1.22f; break;
+	case EFootieKick::Through: Rate = 1.12f; break;
+	case EFootieKick::Power: Rate = 0.92f; break;
+	case EFootieKick::Clear: Rate = 1.05f; break;
+	case EFootieKick::Tackle: Rate = 1.25f; break;
+	default: break;
+	}
+	if (UAnimSequenceBase* Anim = Match->KickAnimFor(Kind)) PlayOneShot(Anim, FMath::Max(0.f, Match->KickContactTime - Lead * Rate), true, Rate);
 	(void)bLeftFoot; // mirroring needs a mirror table on the retargeted skeleton; right-foot clips are used for both
 }
 
-void AFootiePlayer::PlayOneShot(UAnimSequenceBase* Anim, float StartAt, bool bRecord)
+void AFootiePlayer::PlayOneShot(UAnimSequenceBase* Anim, float StartAt, bool bRecord, float Rate)
 {
 	if (!Anim || !Match) return;
 	if (UAnimInstance* AI = GetMesh()->GetAnimInstance())
 	{
-		AI->PlaySlotAnimationAsDynamicMontage(Anim, Match->AnimSlot, 0.08f, 0.25f, 1.f, 1, -1.f, FMath::Clamp(StartAt, 0.f, Anim->GetPlayLength() - 0.05f));
-		if (bRecord) Match->NoteAnim(this, Anim, StartAt);
+		AI->PlaySlotAnimationAsDynamicMontage(Anim, Match->AnimSlot, 0.12f, 0.3f, Rate, 1, -1.f, FMath::Clamp(StartAt, 0.f, Anim->GetPlayLength() - 0.05f));
+		if (bRecord) Match->NoteAnim(this, Anim, StartAt, Rate);
 	}
+}
+
+void AFootiePlayer::ApplyLean(float Dt)
+{
+	// acceleration in the body's own frame: sideways leans into the turn, forwards pitches the chest
+	const FVector V = GetVelocity();
+	const FVector A = Dt > 0.f ? (V - LeanVel) / Dt / 100.f : FVector::ZeroVector; LeanVel = V;
+	const FVector L = GetActorTransform().InverseTransformVectorNoScale(A);
+	const float Sp = V.Size2D() / 100.f;
+	const float WantRoll = FMath::Clamp(L.Y * 1.3f, -11.f, 11.f) * FMath::Clamp(Sp / 4.f, 0.f, 1.f);
+	const float WantPitch = FMath::Clamp(-L.X * 0.7f, -6.f, 5.f) - (bSprinting && Sp > 6.f ? 3.f : 0.f);
+	LeanRoll = FMath::FInterpTo(LeanRoll, WantRoll, Dt, 6.f); LeanPitch = FMath::FInterpTo(LeanPitch, WantPitch, Dt, 5.f);
+	GetMesh()->SetRelativeRotation(FRotator(LeanPitch, 0, LeanRoll).Quaternion() * FRotator(0, -90.f, 0).Quaternion());
 }
 
 void AFootiePlayer::StartDive(float Side, float Height)
@@ -303,6 +352,7 @@ void AFootiePlayer::Tick(float Dt)
 		ApplyBodyRoll();
 	}
 	SkillCool = FMath::Max(0.f, SkillCool - Dt);
+	if (!bDiving && DiveRoll == 0.f) ApplyLean(Dt);
 }
 
 void AFootiePlayer::SetTeamLook(const FLinearColor& Shirt, const FLinearColor& Shorts, const FLinearColor& RingColor)

@@ -16,6 +16,9 @@ public:
 	AFootieBall();
 
 	UPROPERTY(VisibleAnywhere) UStaticMeshComponent* Mesh;
+	// soft contact shadow on the turf: tells you how high the ball is at a glance
+	UPROPERTY(VisibleAnywhere) UStaticMeshComponent* Shadow;
+	UPROPERTY() class UMaterialInstanceDynamic* ShadowMID = nullptr;
 
 	FVector Pos = FVector(0, 0, Footie::BallR);  // pitch space, meters
 	FVector Vel = FVector::ZeroVector;

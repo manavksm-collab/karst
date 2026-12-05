@@ -214,7 +214,9 @@ def pitch_material(name, shell):
         nrm = custom(m, PRELUDE + NORMAL, unreal.CustomMaterialOutputType.CMOT_FLOAT3, names, -700, 400)
         for n, e in common.items(): MEL.connect_material_expressions(e, "", nrm, n)
         MEL.connect_material_property(nrm, "", unreal.MaterialProperty.MP_NORMAL)
-    sp = MEL.create_material_expression(m, unreal.MaterialExpressionConstant, -400, 260); sp.set_editor_property("r", 0.12)  # grass barely mirrors the sun
+    # grass barely mirrors the sun, and not at all at a glancing angle (where a smooth surface would turn white)
+    sp = custom(m, "return 0.12 * saturate(abs(V.z) * 3.0);", unreal.CustomMaterialOutputType.CMOT_FLOAT1, ["V"], -400, 260)
+    MEL.connect_material_expressions(cv, "", sp, "V")
     MEL.connect_material_property(sp, "", unreal.MaterialProperty.MP_SPECULAR)
     MEL.recompile_material(m); eal.save_loaded_asset(m)
     return m

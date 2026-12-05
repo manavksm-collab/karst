@@ -43,6 +43,16 @@ The on-screen scoreboard is styled like a TV broadcast:
 - **Banners:** match events wipe across the screen; cards show the card itself.
 - **Stats:** half-time and full-time stats build up row by row, with comparison bars.
 
+The ball is a 32-panel match ball modelled in Blender, with recessed seams, glossy panels and navy accents. It is drawn slightly larger than life so it reads from the broadcast camera, and a soft contact shadow under it shows its height. Players wear boots built from their own feet, so the boots bend with the foot. Each boot has a coloured upper, a contrasting sole, a side stripe, laces and a darker heel, and boot colours vary through the squad.
+
+How players move and strike:
+- **Kicks:** the clip's speed follows the strike, so a side-foot pass is quick and a driven shot winds up. The contact frame still lands on the hit, in replays too. The ball is set on the striking foot's line during the wind-up.
+- **Movement:** players lean into turns, forward when driving off and back when braking.
+
+With a controller:
+- **Rumble:** your passes, shots, tackles, duels and goals rumble the pad, as do shots off the woodwork.
+- **Camera:** goals, rockets, saves and the woodwork jolt the broadcast camera.
+
 Goals have round posts and crossbar, thin stanchions and a see-through mesh net with a sloping back (the ball physics follows the same net shape). Keepers dive at full stretch. The advertising boards carry invented sponsors and rotate like LED boards.
 
 Play: hold-to-charge passing (tap for an assisted pass to feet, hold for a driven one), standing and sliding tackles, chips, finesse shots, through balls, crosses, jockeying and calling a press. The referee books reckless challenges and sends players off (a second yellow, or a dangerous lunge or professional foul), and plays advantage when the fouled side keeps the ball. At throw-ins, corners, free kicks, goal kicks and penalties the players run to their positions; the taker steps up to the ball before the restart is taken. Skill moves: drag-back, body feint (wrong-foots defenders in front), knock-on and fake shot; the AI uses them too, more often with better dribblers.
@@ -104,6 +114,8 @@ Controllers: any Xbox pad (XInput) and PlayStation DualShock 4 / DualSense / Dua
 | `Tools/import_kit_textures.py` | Editor Python script: imports `Kits/*.png` into `/Game/Footie/Kits` with the right compression. |
 | `Tools/fit_outfits.py` | Editor Python script: tightens each built MetaHuman's shirt and shorts toward its body (a fitted jersey cut). Backs the outfits up to `/Game/_Backup/Outfits` first. |
 | `Tools/make_pitch_assets.py` | Editor Python script: makes the living-pitch materials (`M_Pitch`, `M_PitchShell`, `M_GrassBit`) and render targets, the big-screen material, and imports `SM_BigScreen`. |
+| `Tools/make_ball_and_boots.py` | Editor Python script: imports the ball (`/Game/Footie/Ball`) with its materials and contact shadow, and builds each MetaHuman's skinned boots (`SKM_<name>_Boots`, material `M_Boot`). |
+| `Blender/make_ball.py`, `Blender/SM_Ball.fbx` | Blender script that models the 32-panel ball, and its exported FBX. |
 | `Blender/make_bigscreen.py`, `Blender/SM_BigScreen.fbx` | Blender script that models the stadium big screen (LED housing, sun hood, lattice legs, walkway), and its exported FBX. |
 | `Plugins/FootieGame/Source/FootieGameEditor` | Editor module with `FootieCrowdBaker.BakePosedMesh` (skeletal mesh + animation frame -> Nanite static mesh). |
 
@@ -121,6 +133,7 @@ Controllers: any Xbox pad (XInput) and PlayStation DualShock 4 / DualSense / Dua
    - It builds the looks listed in `footie_squad.json` into `/Game/Footie/MetaHumans/Players` and `/Keepers`. It takes about 4 minutes per look.
    - It skips looks that are already built. On a 16 GB machine, restart the editor every few looks.
    - Run `Tools/fit_outfits.py` to give the built shirts a fitted cut (about 20 s per look). It reads `fit_args.json` next to it, a list such as `{"chars": ["Players/MHC_Cameron", "Keepers/MHC_Victor"]}`. Each look's MetaHuman source must still be in `/Game/Footie/MetaHumans/Source`, because the built body has the skin under the shirt removed and the full body comes from the source. Add `"restore": true` to put the original loose outfits back.
+   - Run `Tools/make_ball_and_boots.py` for the match ball and the boots (after the looks are built).
    - Add `r.GPUSkin.UnlimitedBoneInfluences=True` and `r.GPUSkin.Support16BitBoneIndex=True` under `[/Script/Engine.RendererSettings]` in `Config/DefaultEngine.ini`.
 
    Without these, players use the Third Person mannequins.

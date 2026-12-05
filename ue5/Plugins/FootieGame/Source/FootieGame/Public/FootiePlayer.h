@@ -59,7 +59,7 @@ public:
 	// Side: +1 / -1 along pitch Y; Height 0 (along the ground) .. 1 (top corner)
 	UFUNCTION(BlueprintCallable, Category = "Footie") void StartDive(float Side, float Height);
 	// play a one-shot clip (kick, header) in the match's anim slot, starting StartAt seconds in
-	void PlayOneShot(UAnimSequenceBase* Anim, float StartAt, bool bRecord = true);
+	void PlayOneShot(UAnimSequenceBase* Anim, float StartAt, bool bRecord = true, float Rate = 1.f);
 	void Tick(float Dt) override;
 	void SetTeamLook(const FLinearColor& Shirt, const FLinearColor& Shorts, const FLinearColor& RingColor);
 	void SetControlled(bool bOn);
@@ -67,6 +67,7 @@ public:
 	// (then hidden) animated mannequin and driven by its pose. Kit colours go to the outfit materials.
 	void ApplyAppearance(UClass* AppearanceClass, const FFootieKit& Kit);
 	UPROPERTY() AActor* Appearance = nullptr;
+	UPROPERTY() USkeletalMeshComponent* Boots = nullptr;
 
 	// GK save bookkeeping
 	bool bSaveDecided = false; int32 SaveWill = -1; float ReactTimer = 0.f, SaveWindow = 0.f; FVector SaveTarget; float SaveTime = 0.f;
@@ -79,5 +80,8 @@ private:
 	UPROPERTY() class UMaterialInstanceDynamic* RingMat = nullptr;
 	bool bControlled = false;
 	float DiveRoll = 0.f, DiveRollSign = 1.f, DiveHeight = 0.f;
+	// body lean: into turns, forward when driving off, back when braking
+	FVector LeanVel = FVector::ZeroVector; float LeanRoll = 0.f, LeanPitch = 0.f;
+	void ApplyLean(float Dt);
 	void ApplyBodyRoll();
 };

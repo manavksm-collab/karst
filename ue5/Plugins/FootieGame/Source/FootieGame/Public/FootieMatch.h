@@ -202,7 +202,7 @@ public:
 	FString SkillText; float SkillTextTime = 0.f; UPROPERTY() AFootiePlayer* SkillBy = nullptr;
 	void CycleCamera() { CamMode = (CamMode + 1) % 3; }
 	// a player started a one-shot animation (kick, header): recorded for replays
-	void NoteAnim(AFootiePlayer* P, UAnimSequenceBase* Anim, float StartAt);
+	void NoteAnim(AFootiePlayer* P, UAnimSequenceBase* Anim, float StartAt, float Rate = 1.f);
 	// testing / Blueprint hook: give the ball to the player the human controls
 	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugGiveBallToControlled();
 	// testing: score for a team (0 home, 1 away), as if their striker had just put it in
@@ -300,7 +300,7 @@ private:
 
 	// replay
 	struct FReplayFrame { double T = 0; TArray<FVector> Loc; TArray<float> Yaw; TArray<FVector> Vel; FVector BallLoc; FQuat BallRot; };
-	struct FReplayAnim { double T = 0; TWeakObjectPtr<AFootiePlayer> P; TWeakObjectPtr<UAnimSequenceBase> Anim; float Start = 0; };
+	struct FReplayAnim { double T = 0; TWeakObjectPtr<AFootiePlayer> P; TWeakObjectPtr<UAnimSequenceBase> Anim; float Start = 0, Rate = 1.f; };
 	TArray<FReplayFrame> Frames;
 	TArray<FReplayAnim> AnimEvents;
 	double RecordAcc = 0, GoalAt = 0, ReplayT = 0, ReplayFrom = 0, ReplayTo = 0;
@@ -336,6 +336,10 @@ private:
 	bool InOwnBox(const FFootieTeam& T, const FVector2D& At) const;
 	void Flash(const FString& Text, float Secs = 2.f, FLinearColor Tint = FLinearColor(0.02f, 0.03f, 0.06f)) { Banner = Text; BannerTime = Secs; BannerTint = Tint; }
 	void Say(const FString& Line, float Secs = 4.f) { Caption = Line; CaptionTime = Secs; }
+	// game feel: controller rumble (the human player's moments only) and a camera jolt on big moments
+	void Rumble(float Intensity, float Secs);
+	void Shake(float Amount) { CamShake = FMath::Max(CamShake, Amount); }
+	float CamShake = 0.f;
 	void Proc(AFootiePlayer* P, EFootieStyle S);
 	static float Sty(const AFootiePlayer* P, EFootieStyle S) { return P ? P->Data.Style(S) : 0.f; }
 	void Rate(AFootiePlayer* P, float Delta) { if (P) P->Rating = FMath::Clamp(P->Rating + Delta, 3.f, 10.f); }

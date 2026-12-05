@@ -2,6 +2,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
 
 using namespace Footie;
 
@@ -13,11 +14,23 @@ AFootieBall::AFootieBall()
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetMobility(EComponentMobility::Movable);
 	Mesh->SetCastShadow(true);
-	if (UStaticMesh* S = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
+	// the match ball (32 panels, modelled in Blender by ue5/Blender/make_ball.py), drawn a touch larger than life
+	// so it reads from the broadcast camera; the engine sphere if it has not been imported
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Ball(TEXT("/Game/Footie/Ball/SM_Ball.SM_Ball"));
+	if (Ball.Succeeded()) { Mesh->SetStaticMesh(Ball.Object); Mesh->SetRelativeScale3D(FVector(1.12f)); }
+	else if (UStaticMesh* S = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere")))
 	{
 		Mesh->SetStaticMesh(S);
 		Mesh->SetRelativeScale3D(FVector(BallR * 2.f)); // engine sphere is 100 cm across -> 22 cm
 	}
+	Shadow = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Shadow"));
+	Shadow->SetupAttachment(Mesh);
+	Shadow->SetUsingAbsoluteLocation(true); Shadow->SetUsingAbsoluteRotation(true); Shadow->SetUsingAbsoluteScale(true);
+	Shadow->SetCollisionEnabled(ECollisionEnabled::NoCollision); Shadow->SetCastShadow(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Plane(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ShadowMat(TEXT("/Game/Footie/Ball/M_BallShadow.M_BallShadow"));
+	if (Plane.Succeeded() && ShadowMat.Succeeded()) { Shadow->SetStaticMesh(Plane.Object); Shadow->SetMaterial(0, ShadowMat.Object); }
+	else Shadow->SetVisibility(false);
 }
 
 void AFootieBall::Place(float X, float Y, float Z)
@@ -169,4 +182,13 @@ void AFootieBall::SyncVisual(const FTransform& PitchToWorld, float Dt)
 	const float Ang = Wv.Size() * Dt;
 	if (Ang > 1e-5f) VisualRot = FQuat(Wv.GetSafeNormal(), Ang) * VisualRot;
 	SetActorRotation(PitchToWorld.GetRotation() * VisualRot);
+	if (Shadow && Shadow->IsVisible())
+	{
+		// darker and tighter on the ground, wider and fainter as it climbs
+		if (!ShadowMID) ShadowMID = Shadow->CreateAndSetMaterialInstanceDynamic(0);
+		const float H = FMath::Max(0.f, Pos.Z - BallR);
+		Shadow->SetWorldLocationAndRotation(PitchToWorld.TransformPosition(FVector(Pos.X, Pos.Y, 0.012f) * 100.f), PitchToWorld.GetRotation());
+		Shadow->SetWorldScale3D(FVector(FMath::Lerp(0.42f, 1.1f, FMath::Clamp(H / 6.f, 0.f, 1.f))));
+		if (ShadowMID) ShadowMID->SetScalarParameterValue(TEXT("Strength"), 0.6f * FMath::Clamp(1.f - H / 9.f, 0.12f, 1.f));
+	}
 }
