@@ -17,6 +17,8 @@ class UStaticMesh;
 class UMaterialInterface;
 class AFootiePitchFX;
 class AFootieBigScreen;
+class AFootieStadium;
+class UAnimToTextureDataAsset;
 
 UENUM()
 enum class EFootieState : uint8 { Menu, Restart, Play, Stopped, Goal, Replay, HalfTime, FullTime, Shootout };
@@ -110,6 +112,14 @@ public:
 
 	// Corner flags, full nets, advertising boards and floodlight towers.
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bDressStadium = true;
+	// Build the two-tier stadium (stands, seats, roof, LED ribbon, tunnel, dugouts) round the pitch; the crowd
+	// then fills its seats instead of the landscape slopes
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bBuildStadium = true;
+	// Animated fans: one mesh with every crowd clip baked into textures (AnimToTexture, Tools/make_crowd_anims.py),
+	// played per instance so each supporter can idle, clap, chant, cheer, despair or boo on their own
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") TSoftObjectPtr<UStaticMesh> FanMesh;
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") TSoftObjectPtr<UMaterialInterface> FanMaterial;
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") TSoftObjectPtr<UAnimToTextureDataAsset> FanAnims;
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bFloodlights = true;
 	// Real spotlights in the floodlight heads (for evening / night lighting). Off by day: they bleach the nearby stands.
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bFloodlightLamps = false;
@@ -121,7 +131,7 @@ public:
 	// Spectators placed on the slopes around the pitch (e.g. the sides of a landscape bowl).
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") bool bCrowd = true;
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium", meta = (ClampMin = 0.8, ClampMax = 6)) float CrowdSpacing = 1.5f; // meters between seats
-	UPROPERTY(EditAnywhere, Category = "Footie|Stadium", meta = (ClampMin = 0, ClampMax = 40000)) int32 MaxCrowd = 12000;
+	UPROPERTY(EditAnywhere, Category = "Footie|Stadium", meta = (ClampMin = 0, ClampMax = 60000)) int32 MaxCrowd = 22000;
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") float CrowdMinHeight = 1.2f;  // m above the pitch
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") float CrowdMaxHeight = 26.f;
 	UPROPERTY(EditAnywhere, Category = "Footie|Stadium") float CrowdRadius = 170.f;    // search radius from the centre spot, m
@@ -199,7 +209,10 @@ public:
 	float PitchYawToWorldYaw(float PitchYawRad) const;
 	FVector PitchToWorldPos(const FVector& P) const { return PitchToWorld.TransformPosition(P * 100.f); }
 	AFootiePlayer* BallHolder() const;
-	UAnimSequenceBase* KickAnimFor(EFootieKick Kind) const;
+	// bLeft: the mirrored "<clip>_L" baked by Tools/mirror_kicks.py (falls back to the right-footed clip)
+	UAnimSequenceBase* KickAnimFor(EFootieKick Kind, bool bLeft = false) const;
+	// which foot a strike towards Target is taken with: the stronger one, unless the ball goes well off to one side
+	bool KickWithLeft(const AFootiePlayer* P, const FVector2D& Target) const;
 	UAnimSequenceBase* DiveAnimation() const { return DiveAnim.IsNull() ? nullptr : DiveAnim.LoadSynchronous(); }
 	// skill move caption over the player who did it
 	FString SkillText; float SkillTextTime = 0.f; UPROPERTY() AFootiePlayer* SkillBy = nullptr;
@@ -321,6 +334,19 @@ private:
 	TArray<int32> CrowdSector;   // per part: stand sector (character crowd), -1 for blocks
 	TArray<bool> CrowdIsCheer;   // per part: cheer pose set (hidden below ground until excited)
 	bool bCharacterCrowd = false;
+	UPROPERTY() AFootieStadium* Stadium = nullptr;
+	// animated crowd
+	enum EFanAct : uint8 { FanIdle, FanIdle2, FanClap, FanCheer, FanDespair, FanChant, FanBoo, FanNumActs };
+	struct FFan { int32 Part = 0; int32 Index = 0; uint8 Side = 2; uint8 Act = FanIdle; float Until = 0.f; float Seed = 0.f; };
+	TArray<FFan> Fans;
+	UPROPERTY() TArray<UInstancedStaticMeshComponent*> FanParts;
+	TArray<FVector2f> FanClips;     // start/end frame of each EFanAct clip in the baked textures
+	float FanSampleRate = 30.f; int32 FanCursor = 0; bool bAnimatedCrowd = false;
+	TSet<int32> FanDirty;
+	bool SpawnAnimatedFans(const TArray<FVector>& At, const TArray<float>& Yaw, const TArray<uint8>& Stand);
+	void SetFanAct(FFan& F, uint8 Act, float Seconds, bool bFromStart);
+	// crowd reactions: 0 goal by Team, 1 chance missed/saved for Team, 2 foul against Team (their fans boo)
+	void CrowdReact(int32 Kind, int32 Team);
 	float CrowdTime = 0.f;
 
 	// helpers

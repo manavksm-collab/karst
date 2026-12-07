@@ -27,6 +27,7 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) bool bKicking = false;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) bool bHolding = false;   // keeper holding the ball
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) bool bDiving = false;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) bool bKickLeft = false;  // the current kick is struck with the left foot
 	UPROPERTY(VisibleAnywhere) UStaticMeshComponent* TeamRing;           // coloured disc under the feet
 
 	UPROPERTY() AFootieMatch* Match = nullptr;

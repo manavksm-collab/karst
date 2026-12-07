@@ -28,6 +28,9 @@
 #include "Engine/Blueprint.h"
 #include "FootiePitchFX.h"
 #include "FootieBigScreen.h"
+#include "Misc/Paths.h"
+#include "FootieStadium.h"
+#include "AnimToTextureDataAsset.h"
 
 using namespace Footie;
 
@@ -60,6 +63,9 @@ AFootieMatch::AFootieMatch()
 	CrowdCheerMesh = TSoftObjectPtr<UStaticMesh>(Crowd(TEXT("SM_Fan_Cheer")));
 	CrowdShirtMaterial = TSoftObjectPtr<UMaterialInterface>(Crowd(TEXT("M_CrowdShirt")));
 	CrowdSecondMaterial = TSoftObjectPtr<UMaterialInterface>(Crowd(TEXT("M_CrowdSecond")));
+	FanMesh = TSoftObjectPtr<UStaticMesh>(Crowd(TEXT("SM_FanAnim")));
+	FanMaterial = TSoftObjectPtr<UMaterialInterface>(Crowd(TEXT("MI_FanAnim")));
+	FanAnims = TSoftObjectPtr<UAnimToTextureDataAsset>(Crowd(TEXT("DA_FanAnim")));
 }
 
 const TCHAR* AFootieMatch::DiffName(int32 I) { static const TCHAR* N[] = { TEXT("Amateur"), TEXT("Pro"), TEXT("World Class") }; return N[FMath::Clamp(I, 0, 2)]; }
@@ -83,7 +89,7 @@ FVector AFootieMatch::PitchDirToWorld(const FVector2D& P) const { return PitchTo
 float AFootieMatch::PitchYawToWorldYaw(float R) const { return FMath::RadiansToDegrees(R) + PitchToWorld.Rotator().Yaw; }
 AFootiePlayer* AFootieMatch::BallHolder() const { return Ball ? Ball->Holder : nullptr; }
 
-UAnimSequenceBase* AFootieMatch::KickAnimFor(EFootieKick K) const
+UAnimSequenceBase* AFootieMatch::KickAnimFor(EFootieKick K, bool bLeft) const
 {
 	const TSoftObjectPtr<UAnimSequenceBase>* S = &KickPass;
 	switch (K)
@@ -96,7 +102,21 @@ UAnimSequenceBase* AFootieMatch::KickAnimFor(EFootieKick K) const
 	default: break;
 	}
 	UAnimSequenceBase* A = S->IsNull() ? nullptr : S->LoadSynchronous();
-	return A ? A : (KickPass.IsNull() ? nullptr : KickPass.LoadSynchronous());
+	if (!A) A = KickPass.IsNull() ? nullptr : KickPass.LoadSynchronous();
+	if (A && bLeft)
+	{
+		const FString Pkg = FPaths::GetPath(A->GetPathName()), N = A->GetName() + TEXT("_L");
+		if (UAnimSequenceBase* L = LoadObject<UAnimSequenceBase>(nullptr, *FString::Printf(TEXT("%s/%s.%s"), *Pkg, *N, *N), nullptr, LOAD_NoWarn | LOAD_Quiet)) return L;
+	}
+	return A;
+}
+
+bool AFootieMatch::KickWithLeft(const AFootiePlayer* P, const FVector2D& Target) const
+{
+	if (!P) return false;
+	const FVector2D Fw = P->Forward(), Dir = (Target - P->Pos).GetSafeNormal();
+	const float Side = Fw.X * Dir.Y - Fw.Y * Dir.X; // > 0: to the player's left (same rule as the weak-foot penalty)
+	return FMath::Abs(Side) > 0.35f ? Side > 0.f : P->Data.bLeftFooted;
 }
 
 TArray<AFootiePlayer*> AFootieMatch::AllPlayers() const
@@ -118,6 +138,12 @@ void AFootieMatch::BeginPlay()
 	if (Away.Players.Num() == 0) { Away = FootieTeams::Get(MenuAway); FootieTeams::ResolveKitClash(Home, Away); }
 	PlacePitch();
 	if (bBuildPitch) BuildPitch();
+	if (bBuildStadium)
+	{
+		FActorSpawnParameters SSP; SSP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Stadium = GetWorld()->SpawnActor<AFootieStadium>(AFootieStadium::StaticClass(), PitchToWorld.GetLocation(), FRotator::ZeroRotator, SSP);
+		if (Stadium) Stadium->Build(PitchToWorld, HalfL, HalfW, Home.Shirt, Away.Shirt);
+	}
 	if (bDressStadium) DressStadium();
 	if (bCrowd) SpawnCrowd();
 
@@ -529,7 +555,19 @@ void AFootieMatch::DressStadium()
 		for (float Y = -HalfW + 3; Y < HalfW - 2; Y += 6.f)
 			if (FMath::Abs(Y) > GoalHalfW + 3) AddBoard(FVector(S * (HalfL + 5.5f), Y, 0.45f), FVector(0.08f, 5.9f, 0.9f), FVector2D(-S, 0));
 	// big screens on the far corners, at the top of the stands, turned to the centre spot
-	if (bBigScreens && LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Footie/Stadium/SM_BigScreen.SM_BigScreen")))
+	if (bBigScreens && Stadium && Stadium->ScreenSpots.Num() >= 2 && LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Footie/Stadium/SM_BigScreen.SM_BigScreen")))
+		for (int32 k = 0; k < 2; ++k)
+		{
+			const FTransform& X = Stadium->ScreenSpots[k];
+			FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AFootieBigScreen* BS = GetWorld()->SpawnActor<AFootieBigScreen>(AFootieBigScreen::StaticClass(), X.GetLocation(), FRotator(0, X.Rotator().Yaw + 90.f, 0), SP))
+			{
+				BS->SetActorScale3D(FVector(0.9f)); // clears the roof trusses
+				BS->Init(this, k == 1);
+				BigScreens.Add(BS);
+			}
+		}
+	else if (bBigScreens && LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Footie/Stadium/SM_BigScreen.SM_BigScreen")))
 		for (int32 k = 0; k < 2; ++k)
 		{
 			const FVector2D Corner(k == 0 ? -HalfL : HalfL, HalfW), Dir = Corner.GetSafeNormal();
@@ -556,7 +594,7 @@ void AFootieMatch::DressStadium()
 			}
 		}
 	// floodlight towers at the corners, heads angled at the centre spot
-	if (bFloodlights)
+	if (bFloodlights && !Stadium) // the stadium's roofs carry their own light strips
 		for (int32 SX = -1; SX <= 1; SX += 2) for (int32 SY = -1; SY <= 1; SY += 2)
 		{
 			const FVector Base(SX * (HalfL + 20.f), SY * (HalfW + 22.f), 0.f);
@@ -590,6 +628,28 @@ void AFootieMatch::SpawnCrowd()
 	FRandomStream Rand(2601);
 	struct FSeat { FVector At; float Ang; };
 	TArray<FSeat> Seats;
+	if (Stadium && Stadium->GetSeats().Num())
+	{
+		// fill the stadium: fewer towards the back of each tier
+		const TArray<FFootieSeat>& All = Stadium->GetSeats();
+		TArray<FVector> At; TArray<float> Yw; TArray<uint8> Sd;
+		float Occupied = 0.f;
+		for (const FFootieSeat& S : All) Occupied += (S.Tier == 0 ? 0.9f - 0.12f * S.Row01 : 0.8f - 0.25f * S.Row01);
+		const float Cap = Occupied > MaxCrowd ? MaxCrowd / Occupied : 1.f;
+		for (const FFootieSeat& S : All)
+		{
+			if (Rand.FRand() > (S.Tier == 0 ? 0.9f - 0.12f * S.Row01 : 0.8f - 0.25f * S.Row01) * Cap) continue;
+			const FVector Fwd = FRotator(0, S.Yaw, 0).Vector();
+			At.Add(S.At + Fwd * 26.f); Yw.Add(S.Yaw); Sd.Add(S.Stand);
+		}
+		if (SpawnAnimatedFans(At, Yw, Sd)) return;
+		for (int32 i = 0; i < At.Num(); ++i)
+		{
+			const FVector L = PitchToWorld.InverseTransformPosition(At[i]);
+			Seats.Add({ At[i], FMath::Atan2(float(L.Y), float(L.X)) });
+		}
+	}
+	else
 	for (float X = -R; X <= R; X += Step)
 		for (float Y = -R; Y <= R; Y += Step)
 		{
@@ -689,9 +749,127 @@ void AFootieMatch::SpawnCrowd()
 	UE_LOG(LogTemp, Log, TEXT("Footie: %d spectators (%d terrace spots, %s)"), Count, Seats.Num(), bCharacterCrowd ? TEXT("characters") : TEXT("blocks"));
 }
 
+bool AFootieMatch::SpawnAnimatedFans(const TArray<FVector>& At, const TArray<float>& Yaw, const TArray<uint8>& Stand)
+{
+	UStaticMesh* Mesh = FanMesh.LoadSynchronous();
+	UMaterialInterface* Mat = FanMaterial.LoadSynchronous();
+	UAnimToTextureDataAsset* DA = FanAnims.LoadSynchronous();
+	if (!Mesh || !Mat || !DA || DA->Animations.Num() < FanNumActs) return false;
+	FanClips.Reset();
+	for (int32 i = 0; i < FanNumActs; ++i) FanClips.Add(FVector2f(DA->Animations[i].StartFrame, DA->Animations[i].EndFrame));
+	FanSampleRate = DA->SampleRate;
+	// one instanced mesh per twelfth of the ground, so the off-screen ones cull
+	constexpr int32 NumParts = 12;
+	const FVector C = PitchToWorld.GetLocation();
+	for (int32 i = 0; i < NumParts; ++i)
+	{
+		UInstancedStaticMeshComponent* I = NewObject<UInstancedStaticMeshComponent>(this);
+		I->SetupAttachment(RootComponent);
+		I->SetStaticMesh(Mesh);
+		for (int32 m = 0; m < FMath::Max(1, I->GetNumMaterials()); ++m) I->SetMaterial(m, Mat);
+		I->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		I->SetCastShadow(false);
+		I->SetMobility(EComponentMobility::Movable);
+		I->SetNumCustomDataFloats(11);
+		I->RegisterComponent();
+		FanParts.Add(I);
+	}
+	FRandomStream Rand(77);
+	const FLinearColor Neutral[] = { FLinearColor(0.02f, 0.02f, 0.025f), FLinearColor(0.7f, 0.7f, 0.7f), FLinearColor(0.12f, 0.13f, 0.16f), FLinearColor(0.25f, 0.05f, 0.04f), FLinearColor(0.05f, 0.12f, 0.06f) };
+	const FLinearColor Legs[] = { FLinearColor(0.02f, 0.025f, 0.05f), FLinearColor(0.015f, 0.015f, 0.015f), FLinearColor(0.12f, 0.1f, 0.07f), FLinearColor(0.05f, 0.07f, 0.13f) };
+	TArray<TArray<FTransform>> Xf; Xf.SetNum(NumParts);
+	TArray<TArray<float>> Data; Data.SetNum(NumParts);
+	for (int32 i = 0; i < At.Num(); ++i)
+	{
+		const FVector D = At[i] - C;
+		const float Ang = FMath::Atan2(float(D.Y), float(D.X));
+		const int32 Part = FMath::Clamp(int32((Ang + PI) / (2 * PI) * NumParts), 0, NumParts - 1);
+		FFan F; F.Part = Part; F.Index = Xf[Part].Num(); F.Seed = Rand.FRand();
+		const float Pick = Rand.FRand();
+		F.Side = Stand[i] == 2 ? (Pick < 0.88f ? 1 : 2) : (Pick < 0.74f ? 0 : Pick < 0.8f ? 1 : 2);
+		const FLinearColor Shirt = F.Side == 0 ? (Rand.FRand() < 0.8f ? Home.Shirt : Home.Shorts) : F.Side == 1 ? (Rand.FRand() < 0.8f ? Away.Shirt : Away.Shorts) : Neutral[Rand.RandRange(0, 4)];
+		const FLinearColor Leg = Legs[Rand.RandRange(0, 3)];
+		const uint8 Act = Rand.FRand() < 0.5f ? FanIdle : FanIdle2;
+		F.Act = Act; F.Until = Rand.FRandRange(1.f, 8.f);
+		const FVector2f Clip = FanClips[Act];
+		Data[Part].Append({ float(Rand.FRandRange(0.f, 20.f)), float(Rand.FRandRange(0.88f, 1.12f)), Clip.X, Clip.Y, Shirt.R, Shirt.G, Shirt.B, Leg.R, Leg.G, Leg.B, Rand.FRand() });
+		// the baked mannequin faces +Y
+		Xf[Part].Add(FTransform(FRotator(0, Yaw[i] - 90.f + Rand.FRandRange(-12.f, 12.f), 0), At[i], FVector(Rand.FRandRange(0.93f, 1.06f))));
+		Fans.Add(F);
+	}
+	for (int32 p = 0; p < NumParts; ++p)
+	{
+		UInstancedStaticMeshComponent* I = FanParts[p];
+		I->AddInstances(Xf[p], false, true);
+		for (int32 k = 0; k < Xf[p].Num(); ++k) I->SetCustomData(k, TArrayView<const float>(Data[p].GetData() + k * 11, 11), false);
+		I->MarkRenderStateDirty();
+	}
+	bAnimatedCrowd = true; bCharacterCrowd = true;
+	UE_LOG(LogTemp, Log, TEXT("Footie: %d animated fans in the stadium"), Fans.Num());
+	return true;
+}
+
+void AFootieMatch::SetFanAct(FFan& F, uint8 Act, float Seconds, bool bFromStart)
+{
+	if (!FanParts.IsValidIndex(F.Part) || !FanClips.IsValidIndex(Act)) return;
+	F.Act = Act; F.Until = float(Now()) + Seconds;
+	UInstancedStaticMeshComponent* I = FanParts[F.Part];
+	const FVector2f Clip = FanClips[Act];
+	const float Rate = Act == FanChant ? 1.f : 0.9f + 0.2f * F.Seed;
+	// the material plays StartFrame + (Time * Rate + Offset) * SampleRate, looped: a reaction starts at its first frame
+	// (give or take a few hundredths so the stand does not move as one); a chant is kept in step on purpose
+	const float Offset = Act == FanChant ? 0.f : bFromStart ? -float(Now()) * Rate + F.Seed * 0.25f : F.Seed * 37.f;
+	I->SetCustomDataValue(F.Index, 0, Offset, false);
+	I->SetCustomDataValue(F.Index, 1, Rate, false);
+	I->SetCustomDataValue(F.Index, 2, Clip.X, false);
+	I->SetCustomDataValue(F.Index, 3, Clip.Y, false);
+	FanDirty.Add(F.Part);
+}
+
+void AFootieMatch::CrowdReact(int32 Kind, int32 Team)
+{
+	if (!bAnimatedCrowd) return;
+	for (FFan& F : Fans)
+	{
+		const float J = F.Seed;
+		if (Kind == 0)
+		{
+			if (F.Side == Team) SetFanAct(F, FanCheer, 5.f + 3.f * J, true);
+			else if (F.Side == 2) SetFanAct(F, FanClap, 3.f + 2.f * J, true);
+			else SetFanAct(F, FanDespair, 3.f + 2.f * J, true);
+		}
+		else if (Kind == 1)
+		{
+			if (F.Side == Team) SetFanAct(F, FanDespair, 1.8f + 1.2f * J, true);
+			else if (J < 0.25f) SetFanAct(F, FanClap, 1.5f, true);
+		}
+		else if (Kind == 2 && F.Side == Team && J < 0.8f) SetFanAct(F, FanBoo, 2.f + 1.5f * J, true);
+	}
+}
+
 void AFootieMatch::UpdateCrowd(float Dt)
 {
 	CrowdTime += Dt;
+	if (bAnimatedCrowd && Fans.Num())
+	{
+		// fans whose reaction is over go back to the mood of the match: idle, applause, and in-step chanting when it is tense
+		const float Hype = FMath::Clamp((Excite - 0.45f) / 0.55f, 0.f, 1.f), T = float(Now());
+		const int32 Budget = FMath::Min(Fans.Num(), 900);
+		for (int32 k = 0; k < Budget; ++k)
+		{
+			FFan& F = Fans[FanCursor]; FanCursor = (FanCursor + 1) % Fans.Num();
+			if (T < F.Until) continue;
+			const float R = FMath::FRand();
+			uint8 Act = R < 0.5f ? FanIdle : FanIdle2;
+			if (R < 0.07f + 0.3f * Hype) Act = FanClap;
+			else if (F.Side != 2 && R < 0.07f + 0.3f * Hype + 0.3f * Hype * Hype) Act = FanChant;
+			SetFanAct(F, Act, FMath::FRandRange(4.f, 10.f), Act == FanClap);
+		}
+		for (int32 P : FanDirty) if (FanParts.IsValidIndex(P)) FanParts[P]->MarkRenderStateDirty();
+		FanDirty.Reset();
+		if (CrowdAudio) CrowdAudio->SetVolumeMultiplier((0.28f + 0.72f * Excite) * Volume);
+		return;
+	}
 	const float Hype = FMath::Clamp((Excite - 0.55f) / 0.45f, 0.f, 1.f);
 	for (int32 i = 0; i < CrowdParts.Num(); ++i)
 	{
@@ -920,7 +1098,7 @@ void AFootieMatch::BallEvents()
 	if (Ball->bHitPost && T - LastPostSfx > 0.4)
 	{
 		LastPostSfx = T;
-		Sfx(PostSound, 0.9f); Sfx(OohSound, 0.9f);
+		Sfx(PostSound, 0.9f); Sfx(OohSound, 0.9f); CrowdReact(1, LastTouchTeam);
 		Flash(Ball->Pos.Z > GoalH - 0.15f ? TEXT("OFF THE BAR!") : TEXT("OFF THE POST!"), 1.4f);
 		Excite = FMath::Max(Excite, 0.85f); Shake(0.5f); Rumble(0.6f, 0.25f);
 	}
@@ -929,7 +1107,7 @@ void AFootieMatch::BallEvents()
 	if (LastShot.Team >= 0 && State == EFootieState::Play && FMath::Abs(Ball->Pos.X) > HalfL + BallR && T - LastShot.At < 2.5)
 	{
 		const float Miss = FMath::Max(FMath::Abs(Ball->Pos.Y) - GoalHalfW, Ball->Pos.Z - GoalH);
-		if (Miss > 0 && Miss < 2.5f) { Sfx(OohSound, 0.8f); Flash(Ball->Pos.Z > GoalH ? TEXT("JUST OVER") : TEXT("JUST WIDE"), 1.2f); }
+		if (Miss > 0 && Miss < 2.5f) { Sfx(OohSound, 0.8f); CrowdReact(1, LastShot.Team); Flash(Ball->Pos.Z > GoalH ? TEXT("JUST OVER") : TEXT("JUST WIDE"), 1.2f); }
 		LastShot.Team = -1;
 	}
 }
@@ -1470,7 +1648,7 @@ void AFootieMatch::Dribble(AFootiePlayer* O, float Dt)
 	}
 	const bool bShield = ND < 1.8f && !O->bSprinting && !bSkill;
 	FVector2D Target = O->Pos + (bSkill ? O->SkillDir * (0.36f + Sp * 0.035f) : F * (0.38f + Sp * 0.045f));
-	if (O->bKicking) Target += FVector2D(-F.Y, F.X) * 0.1f; // set the ball up on the striking foot's line (the clips strike right-footed)
+	if (O->bKicking) Target += FVector2D(-F.Y, F.X) * (O->bKickLeft ? -0.1f : 0.1f); // set the ball up on the striking foot's line
 	if (bShield) Target += Shield * (0.12f + 0.1f * Drib + 0.06f * Sty(O, EFootieStyle::PressProof));
 	O->TouchTimer -= Dt;
 	if (O->bKicking || Sp < 2.2f || bSkill)
@@ -1582,13 +1760,13 @@ void AFootieMatch::KeeperCatch(AFootiePlayer* GK)
 	if (Ball->Vel.Size() > 24 && FMath::FRand() < 0.45f * (1.f - 0.4f * FMath::Min(1.f, Sty(GK, EFootieStyle::Claimer))))
 	{
 		Ball->Vel = FVector(-Ball->Vel.X * 0.25f, Ball->Vel.Y * 0.3f + Rnd(-6, 6), FMath::Abs(Ball->Vel.Z) * 0.4f + 2);
-		GK->Cooldown = 0.6f; Ball->LastTouch = GK; LastTouchTeam = GK->Team; Flash(TEXT("SAVED!"), 1.2f); Sfx(OohSound, 0.9f); KickSfx(0.4f); return;
+		GK->Cooldown = 0.6f; Ball->LastTouch = GK; LastTouchTeam = GK->Team; Flash(TEXT("SAVED!"), 1.2f); Sfx(OohSound, 0.9f); KickSfx(0.4f); CrowdReact(1, 1 - GK->Team); return;
 	}
 	Ball->Holder = GK; Ball->LastTouch = GK; LastTouchTeam = GK->Team; Ball->Vel = FVector::ZeroVector;
 	GK->bHolding = true; GK->HoldTime = 0;
 	if (LastShot.Team >= 0 && LastShot.Team != GK->Team && Now() - LastShot.At < 3.0)
 	{
-		Flash(TEXT("GREAT SAVE"), 1.2f); Sfx(OohSound, 0.9f); LastShot.Team = -1; Rate(GK, 0.3f);
+		Flash(TEXT("GREAT SAVE"), 1.2f); Sfx(OohSound, 0.9f); CrowdReact(1, 1 - GK->Team); LastShot.Team = -1; Rate(GK, 0.3f);
 		Say(FString::Printf(TEXT("Held by %s. Safe hands."), *GK->Data.Name), 2.5f);
 		if (Sty(GK, EFootieStyle::Claimer) > 0) Proc(GK, EFootieStyle::Claimer);
 	}
@@ -1623,7 +1801,7 @@ void AFootieMatch::Saves()
 			else
 			{
 				Ball->Vel = FVector(-Ball->Vel.X * 0.3f, Ball->Vel.Y * 0.4f + Rnd(-6, 6), FMath::Abs(Ball->Vel.Z) * 0.5f + Rnd(1, 3)); Ball->LastTouch = GK; LastTouchTeam = GK->Team;
-				Flash(TEXT("SAVED!"), 1.2f); Sfx(OohSound, 0.9f); KickSfx(0.4f);
+				Flash(TEXT("SAVED!"), 1.2f); Sfx(OohSound, 0.9f); KickSfx(0.4f); CrowdReact(1, 1 - GK->Team);
 				Say(FString::Printf(TEXT("What a save from %s!"), *GK->Data.Name), 3.f);
 			}
 			Rate(GK, 0.35f); Shake(0.3f); if (Sty(GK, EFootieStyle::Reflexes) > 0) Proc(GK, EFootieStyle::Reflexes);
@@ -1689,7 +1867,7 @@ bool AFootieMatch::Pass(AFootiePlayer* P, AFootiePlayer* To, EFootieKick Kind, T
 	const float BodyAng = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2D::DotProduct(P->Forward(), (Target - P->Pos).GetSafeNormal()), -1.f, 1.f)));
 	P->KickFaceYaw = PitchYawToWorldYaw(YawOf(Target - P->Pos));
 	const float Lead = (bLofted ? 0.34f : 0.26f) + FMath::Max(0.f, BodyAng - 70.f) / 110.f * 0.12f;
-	P->StartKick(Kind, Lead, false, [this, P, To, Kind, Target, bLofted, At, Power, BodyAng]()
+	P->StartKick(Kind, Lead, KickWithLeft(P, Target), [this, P, To, Kind, Target, bLofted, At, Power, BodyAng]()
 	{
 		if (Ball->Holder != P && FVector2D::Distance(XY(Ball->Pos), P->Pos) > 1.5f) return; // whiff
 		const bool bThrough = Kind == EFootieKick::Through, bCross = Kind == EFootieKick::Cross;
@@ -1762,7 +1940,7 @@ bool AFootieMatch::Shoot(AFootiePlayer* P, float AimY, float AimZ, float Power, 
 	const float BodyAng = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2D::DotProduct(P->Forward(), ToTgt), -1.f, 1.f)));
 	P->KickFaceYaw = PitchYawToWorldYaw(YawOf(FVector2D(Target.X, Target.Y) - P->Pos));
 	const float Lead = 0.34f + FMath::Max(0.f, BodyAng - 60.f) / 120.f * 0.14f;
-	P->StartKick(Power > 0.8f ? EFootieKick::Power : EFootieKick::Shot, Lead, false, [this, P, Target, Power, bFinesse, BodyAng]()
+	P->StartKick(Power > 0.8f ? EFootieKick::Power : EFootieKick::Shot, Lead, KickWithLeft(P, FVector2D(Target.X, Target.Y)), [this, P, Target, Power, bFinesse, BodyAng]()
 	{
 		if (Ball->Holder != P && FVector2D::Distance(XY(Ball->Pos), P->Pos) > 1.6f) return;
 		FFootieTeam& T = Teams[P->Team];
@@ -1824,7 +2002,7 @@ void AFootieMatch::StandingTackle(AFootiePlayer* D)
 {
 	if (!D->CanAct() || D->Cooldown > 0) return;
 	D->Cooldown = 0.9f;
-	D->StartKick(EFootieKick::Tackle, 0.2f, false, [this, D]()
+	D->StartKick(EFootieKick::Tackle, 0.2f, D->Data.bLeftFooted, [this, D]()
 	{
 		AFootiePlayer* O = Ball->Holder; if (!O || O->Team == D->Team) return;
 		if (FVector2D::Distance(XY(Ball->Pos), D->Pos) > 1.5f) { D->Stun = 0.45f; return; }
@@ -1856,7 +2034,7 @@ void AFootieMatch::SlideTackle(AFootiePlayer* D)
 	D->KickFaceYaw = PitchYawToWorldYaw(YawOf(Aim));
 	// a low lunge along the ground, leg sweeping through the ball
 	D->LaunchCharacter(PitchDirToWorld(Aim) * 820.f, true, false);
-	D->StartKick(EFootieKick::Clear, 0.22f, false, [this, D, Aim]()
+	D->StartKick(EFootieKick::Clear, 0.22f, D->Data.bLeftFooted, [this, D, Aim]()
 	{
 		D->Stun = 0.75f; // back on their feet
 		const float Dist = FVector2D::Distance(XY(Ball->Pos), D->Pos);
@@ -1898,7 +2076,7 @@ bool AFootieMatch::Chip(AFootiePlayer* P, float AimY, float Power)
 	if (!P || !P->CanAct()) return false;
 	FFootieTeam& T = Teams[P->Team]; const FVector2D G = GoalOf(T);
 	P->KickFaceYaw = PitchYawToWorldYaw(YawOf(G - P->Pos));
-	P->StartKick(EFootieKick::Shot, 0.3f, false, [this, P, AimY, Power]()
+	P->StartKick(EFootieKick::Shot, 0.3f, P->Data.bLeftFooted, [this, P, AimY, Power]()
 	{
 		if (Ball->Holder != P && FVector2D::Distance(XY(Ball->Pos), P->Pos) > 1.6f) return;
 		FFootieTeam& T = Teams[P->Team]; const FVector2D G = GoalOf(T);
@@ -1920,7 +2098,7 @@ void AFootieMatch::Foul(AFootiePlayer* D, AFootiePlayer* Victim, int32 Severity)
 	FVector2D Spot(FMath::Clamp(Victim->Pos.X, -HalfL + 1, HalfL - 1), FMath::Clamp(Victim->Pos.Y, -HalfW + 1, HalfW - 1));
 	const FVector2D G = GoalOf(T);
 	const bool bPen = FMath::Abs(Spot.X - G.X) < BoxDepth && FMath::Abs(Spot.Y) < BoxHalfW;
-	Sfx(WhistleSound, 0.9f); Sfx(BooSound, 0.7f);
+	Sfx(WhistleSound, 0.9f); Sfx(BooSound, 0.7f); CrowdReact(2, Side);
 
 	// card: reckless challenges are booked, dangerous ones (or denying a clear chance) can be red
 	const bool bClearChance = Prog(T, Victim->Pos.X) > 0.78f && FMath::Abs(Victim->Pos.Y) < 18.f && BallHolder() == Victim;
@@ -2047,6 +2225,7 @@ void AFootieMatch::Goal(int32 Side)
 	Flash(TEXT("GOAL!"), 4.f);
 	Shake(1.f); Rumble(Scorer == UserTeam ? 1.f : 0.35f, Scorer == UserTeam ? 0.8f : 0.4f);
 	Sfx(RoarSound, 1.f); Sfx(NetSound, 0.9f); Excite = 1.f; GoalAt = Now(); LastShot.Team = -1;
+	CrowdReact(0, Scorer); if (Stadium) Stadium->Celebrate(Teams[Scorer].Def.Shirt);
 	Lower = FString::Printf(TEXT("%s%s  %d'   %s %d - %d %s"), By ? *By->Data.Name : TEXT("?"), bOwn ? TEXT(" (OG)") : TEXT(""), FMath::Min(90, FMath::CeilToInt(Clock)),
 		*Teams[0].Def.Short, Teams[0].Score, Teams[1].Score, *Teams[1].Def.Short);
 	LowerTime = 6.f;
@@ -2250,7 +2429,7 @@ void AFootieMatch::UpdateCamera(float Dt)
 	{
 		// slow orbit of the empty stadium behind the setup screen
 		const float A = StateTime * 0.06f - 1.2f;
-		const FVector WP = PitchToWorldPos(FVector(FMath::Cos(A) * 92.f, FMath::Sin(A) * 74.f, 30.f)), WL = PitchToWorldPos(FVector(0, 0, 2.f));
+		const FVector WP = PitchToWorldPos(Stadium ? FVector(FMath::Cos(A) * 58.f, FMath::Sin(A) * 40.f, 22.f) : FVector(FMath::Cos(A) * 92.f, FMath::Sin(A) * 74.f, 30.f)), WL = PitchToWorldPos(FVector(0, 0, 2.f));
 		BroadcastCam->SetActorLocationAndRotation(WP, (WL - WP).Rotation());
 		BroadcastCam->GetCameraComponent()->SetFieldOfView(55.f);
 		bCamInit = false;
@@ -2522,7 +2701,7 @@ bool AFootieMatch::FakeShot(AFootiePlayer* P)
 {
 	if (!P || Ball->Holder != P || P->SkillCool > 0 || !P->CanAct()) return false;
 	const FVector2D F = P->Forward();
-	if (UAnimSequenceBase* A = KickAnimFor(EFootieKick::Shot)) P->PlayOneShot(A, FMath::Max(0.f, KickContactTime - 0.3f));
+	if (UAnimSequenceBase* A = KickAnimFor(EFootieKick::Shot, P->Data.bLeftFooted)) P->PlayOneShot(A, FMath::Max(0.f, KickContactTime - 0.3f));
 	Skill(P, TEXT("FAKE SHOT"), F, 1.2f, 0.55f, true);
 	// anyone in front throws themselves in the way of the "shot"; the keeper may set early
 	for (AFootiePlayer* O : Teams[1 - P->Team].Players)
@@ -2687,7 +2866,7 @@ void AFootieMatch::ShootoutNext()
 		ShootWinner = W; Teams[0].Dir = SavedDir[0]; Teams[1].Dir = SavedDir[1];
 		Flash(FString::Printf(TEXT("%s WIN ON PENALTIES  %d-%d"), *Teams[W].Def.Short, W == 0 ? S0 : S1, W == 0 ? S1 : S0), 4.f, Teams[W].Def.Shirt * 0.6f);
 		Say(FString::Printf(TEXT("%s hold their nerve and win the shootout %d-%d!"), *Teams[W].Def.Name, W == 0 ? S0 : S1, W == 0 ? S1 : S0), 6.f);
-		Sfx(RoarSound, 1.f); Excite = 1.f;
+		Sfx(RoarSound, 1.f); Excite = 1.f; CrowdReact(0, W); if (Stadium) Stadium->Celebrate(Teams[W].Def.Shirt);
 		StopThen([this]() { FullTime(); }, 3.5f);
 		return;
 	}
@@ -2778,9 +2957,9 @@ void AFootieMatch::ShootoutStep(float Dt)
 		{
 			ShootRes[t].Add(Res);
 			Teams[t].Shots = ShotSnap[t].Shots; Teams[t].OnTarget = ShotSnap[t].OnTarget;
-			if (Res) { Flash(TEXT("SCORED!"), 1.6f, Teams[t].Def.Shirt * 0.6f); Sfx(NetSound, 0.9f); Sfx(RoarSound, 0.7f); Rate(ShootTaker, 0.1f); Say(FString::Printf(TEXT("%s buries it!"), *ShootTaker->Data.Name), 2.5f); }
+			if (Res) { Flash(TEXT("SCORED!"), 1.6f, Teams[t].Def.Shirt * 0.6f); Sfx(NetSound, 0.9f); Sfx(RoarSound, 0.7f); CrowdReact(0, t); Rate(ShootTaker, 0.1f); Say(FString::Printf(TEXT("%s buries it!"), *ShootTaker->Data.Name), 2.5f); }
 			else if (ShootGuess == 99) { Flash(TEXT("SAVED!"), 1.6f); Say(FString::Printf(TEXT("Saved by %s!"), *ShootKeeper->Data.Name), 2.5f); }
-			else { Flash(TEXT("MISSED!"), 1.6f); Sfx(OohSound, 0.9f); Rate(ShootTaker, -0.3f); Say(FString::Printf(TEXT("%s misses!"), *ShootTaker->Data.Name), 2.5f); }
+			else { Flash(TEXT("MISSED!"), 1.6f); Sfx(OohSound, 0.9f); CrowdReact(1, t); Rate(ShootTaker, -0.3f); Say(FString::Printf(TEXT("%s misses!"), *ShootTaker->Data.Name), 2.5f); }
 			ShootPhase = 2; ShootT = 0.f;
 		}
 		return;

@@ -2,8 +2,8 @@
 - Imports ue5/Blender/SM_Ball.fbx (make_ball.py) to /Game/Footie/Ball/SM_Ball with its panel, accent and seam materials,
   and makes M_BallShadow, the soft contact shadow under the ball.
 - For every built footballer (/Game/Footie/MetaHumans/Players|Keepers/MHC_*): takes the feet of the body mesh,
-  rounds off the toes and thickens them into a boot shell that keeps the body's skinning, so the boots bend with
-  the foot. Saved as SKM_<name>_Boots next to the character, with M_Boot (upper, laces, side stripe, heel, sole).
+  wraps each foot in a closed shoe (its convex hull, remeshed and smoothed: no toes, a flat sole) and transfers the
+  foot's skinning onto it, so the boots bend with the foot. Saved as SKM_<name>_Boots next to the character, with M_Boot (upper, laces, side stripe, heel, sole).
 Log: make_ball_and_boots.log next to this script."""
 import os, traceback, unreal
 MEL = unreal.MaterialEditingLibrary; eal = unreal.EditorAssetLibrary; AT = unreal.AssetToolsHelpers.get_asset_tools()
@@ -143,14 +143,33 @@ def make_boots(group, name, mat):
     # everything above the ankle goes; what is left is the two feet
     cut = [i for i, t in enumerate(tris) if max(pos[t.x].z, pos[t.y].z, pos[t.z].z) > 12.5]
     unreal.GeometryScript_MeshEdits.delete_triangles_from_mesh(dm, LS.convert_array_to_index_list(cut))
-    # inflate first (a smoothed offset that fills the gaps between the toes), then round it into one boot shape,
-    # then a last thin offset so the shell stays clear of the foot everywhere
-    oo = unreal.GeometryScriptMeshOffsetOptions(); oo.offset_distance = 0.9; oo.fixed_boundary = False; oo.solve_steps = 10; oo.smooth_alpha = 0.6
-    unreal.GeometryScript_MeshModeling.apply_mesh_offset(dm, oo)
-    so = unreal.GeometryScriptIterativeMeshSmoothingOptions(); so.num_iterations = 14; so.alpha = 0.35
-    unreal.GeometryScript_MeshDeformers.apply_iterative_smoothing_to_mesh(dm, unreal.GeometryScriptMeshSelection(), so)
-    oo2 = unreal.GeometryScriptMeshOffsetOptions(); oo2.offset_distance = 0.35; oo2.fixed_boundary = False
-    unreal.GeometryScript_MeshModeling.apply_mesh_offset(dm, oo2)
+    # A closed shoe for each foot: the convex hull of the foot (so no toes, a flat sole and no gap under the
+    # arch), remeshed evenly and smoothed into a rounded toe box, then a thin offset so it clears the foot.
+    # The hull loses the skinning, so the foot's bone weights are transferred back by closest point:
+    # the boot still bends at the ball of the foot and follows the ankle.
+    boot = unreal.DynamicMesh()
+    for side in (-1, 1):
+        foot = unreal.DynamicMesh()
+        unreal.GeometryScript_MeshEdits.append_mesh(foot, dm, unreal.Transform())
+        fp = LS.convert_vector_list_to_array(first(GS.get_all_vertex_positions(foot, False), unreal.GeometryScriptVectorList))
+        ft = LS.convert_triangle_list_to_array(first(GS.get_all_triangle_indices(foot, False), unreal.GeometryScriptTriangleList))
+        other = [i for i, t in enumerate(ft) if (fp[t.x].x + fp[t.y].x + fp[t.z].x) * side < 0]
+        unreal.GeometryScript_MeshEdits.delete_triangles_from_mesh(foot, LS.convert_array_to_index_list(other))
+        hull = unreal.DynamicMesh()
+        ho = unreal.GeometryScriptConvexHullOptions(); ho.prefilter_vertices = False
+        unreal.GeometryScript_Containment.compute_mesh_convex_hull(foot, hull, unreal.GeometryScriptMeshSelection(), ho)
+        ro = unreal.GeometryScriptRemeshOptions(); ro.remesh_iterations = 20; ro.reproject_to_input_mesh = True
+        uo = unreal.GeometryScriptUniformRemeshOptions(); uo.target_type = unreal.GeometryScriptUniformRemeshTargetType.TARGET_EDGE_LENGTH; uo.target_edge_length = 0.55
+        unreal.GeometryScript_Remeshing.apply_uniform_remesh(hull, ro, uo)
+        so = unreal.GeometryScriptIterativeMeshSmoothingOptions(); so.num_iterations = 18; so.alpha = 0.3
+        unreal.GeometryScript_MeshDeformers.apply_iterative_smoothing_to_mesh(hull, unreal.GeometryScriptMeshSelection(), so)
+        oo = unreal.GeometryScriptMeshOffsetOptions(); oo.offset_distance = 0.55; oo.fixed_boundary = False
+        unreal.GeometryScript_MeshModeling.apply_mesh_offset(hull, oo)
+        unreal.GeometryScript_MeshEdits.append_mesh(boot, hull, unreal.Transform())
+    wo = unreal.GeometryScriptTransferBoneWeightsOptions()
+    wo.transfer_method = unreal.TransferBoneWeightsMethod.CLOSEST_POINT_ON_SURFACE
+    unreal.GeometryScript_BoneWeights.transfer_bone_weights_from_mesh(dm, boot, wo)
+    dm = boot
     unreal.GeometryScript_Normals.recompute_normals(dm, unreal.GeometryScriptCalculateNormalsOptions())
     path = root + "SKM_%s_Boots" % name
     if eal.does_asset_exist(path): eal.delete_asset(path)

@@ -319,7 +319,7 @@ void AFootiePlayer::ApplySteering(float Dt)
 
 void AFootiePlayer::StartKick(EFootieKick Kind, float Lead, bool bLeftFoot, TFunction<void()> OnHit)
 {
-	bKicking = true; KickTimer = Lead; PendingHit = MoveTemp(OnHit);
+	bKicking = true; bKickLeft = bLeftFoot; KickTimer = Lead; PendingHit = MoveTemp(OnHit);
 	if (!Match) return;
 	// start the clip so its contact frame lines up with the hit
 	// a side-foot pass is quick and short in the backswing, a driven shot is wound up: the clip's tempo follows,
@@ -334,8 +334,7 @@ void AFootiePlayer::StartKick(EFootieKick Kind, float Lead, bool bLeftFoot, TFun
 	case EFootieKick::Tackle: Rate = 1.25f; break;
 	default: break;
 	}
-	if (UAnimSequenceBase* Anim = Match->KickAnimFor(Kind)) PlayOneShot(Anim, FMath::Max(0.f, Match->KickContactTime - Lead * Rate), true, Rate);
-	(void)bLeftFoot; // mirroring needs a mirror table on the retargeted skeleton; right-foot clips are used for both
+	if (UAnimSequenceBase* Anim = Match->KickAnimFor(Kind, bLeftFoot)) PlayOneShot(Anim, FMath::Max(0.f, Match->KickContactTime - Lead * Rate), true, Rate);
 }
 
 void AFootiePlayer::PlayOneShot(UAnimSequenceBase* Anim, float StartAt, bool bRecord, float Rate)

@@ -183,6 +183,49 @@ The `FootieMatch` actor's details panel has a **Footie | Characters** section:
 
 Without kick animations the game still plays, but players strike the ball with no leg motion.
 
+## The stadium and its crowd
+**bBuildStadium** (on by default) has `AFootieStadium` build a full ground round the pitch when play starts. Everything is in pitch space, so it fits any pitch size.
+
+**What it builds:**
+- A bowl that follows a rounded rectangle 9 m outside the lines.
+- A 24-row lower tier with seats in every row and an aisle every 11 m, plus a walkway and glazed boxes behind it.
+- An upper tier on the far side and both ends:
+  - an LED ribbon on its balcony, which chases the team colours and pulses the scorer's colour after a goal;
+  - the facade behind it;
+  - a cantilevered roof on trusses, with a light strip along its front edge.
+- On the camera side, a single-tier main stand with the TV gantry and a high roof. The broadcast camera works above it, so nothing blocks its view.
+- The players' tunnel and both dugouts.
+- The two big screens, standing on the lower tier in the far corners.
+
+The ground's own floodlight towers are left out because the roofs light it. The west end is the away section, with seats in the away colour.
+
+**Assets:** run `Tools/make_stadium_assets.py` once. It makes the concrete, cladding, roof, glass, LED and light materials, and `SM_Seat` (whose colour is set per instance).
+
+**Crowd:** about 20 000 fans fill the seats, thinning towards the back rows, and every one is animated.
+1. Enable the **AnimToTexture** plugin (FootieGame depends on it).
+2. Run `Tools/make_crowd_anims.py`. It authors five clips on the mannequin, on top of the Third Person idle: clap, cheer (arms up and jumping), despair (hands on head), chant (both arms pumping) and boo.
+3. The same script bakes those five clips and the two idles into bone textures. They play on a 1 400-triangle static copy of `SKM_Manny_Simple`, through `MF_BoneAnimation`.
+4. Each fan's custom data picks their clip, speed and time offset, and their shirt, trouser and skin colours.
+
+**Who supports whom:** about 74% of fans support the home team and the west end is about 88% away supporters. Shirts are the team's shirt or shorts colour.
+
+**Reactions:**
+- **Goal:** the scorer's fans cheer and jump, the other side holds their heads, and neutrals applaud.
+- **Near miss, woodwork or save:** the attacking side's fans go "ooh".
+- **Foul:** the fouled team's fans boo.
+- **Otherwise:** fans idle, applaud more as the game gets tense, and chant in step at its tensest.
+
+Without these assets the stadium still builds, and the posed-mannequin crowd fills its seats instead.
+
+## Left-footed kicks and boots
+- `Tools/mirror_kicks.py` bakes `<clip>_L` for every kick. It mirrors each frame across the body's left-right plane in component space, swaps the left and right bones, and applies a per-bone correction from the reference pose.
+- A kick uses the player's stronger foot unless the ball goes well off to one side; this is the same rule as the weak-foot penalty. The left clip plays, and the ball is set on the left foot's line.
+- `make_ball_and_boots.py` makes each boot a closed shoe with no toes and a flat sole:
+  1. Take the convex hull of each foot.
+  2. Remesh and smooth it.
+  3. Offset it so it clears the foot.
+  4. Transfer the foot's bone weights back onto it, so the boot still bends at the ball of the foot.
+
 ## Motion-matched movement (Game Animation Sample)
 Running, turning, stopping, jockeying and idling come from Epic's free **Game Animation Sample** (Fab), driven by motion matching. Kicks, headers, tackles, dives and celebrations still play over it.
 
