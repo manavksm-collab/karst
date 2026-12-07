@@ -65,6 +65,9 @@ public:
 	// UE5 Third Person mannequins; set MetaHumans or kit meshes here for full realism.
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters") TArray<TSoftObjectPtr<USkeletalMesh>> PlayerMeshes;
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters") TSoftClassPtr<UAnimInstance> PlayerAnimClass;
+	// Motion-matched movement from Epic's Game Animation Sample (copied into /Game/Blueprints and /Game/Characters):
+	// falls back to PlayerAnimClass when its assets are missing
+	UPROPERTY(EditAnywhere, Category = "Footie|Characters") bool bMotionMatching = true;
 	// Realistic look: every character Blueprint (e.g. built MetaHumans) found under these folders is used
 	// as a player / goalkeeper appearance, driven by the animated mannequin. Empty folder = mannequins.
 	UPROPERTY(EditAnywhere, Category = "Footie|Characters", meta = (ContentDir)) FDirectoryPath PlayerAppearanceFolder;

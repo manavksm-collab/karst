@@ -177,10 +177,28 @@ The `FootieMatch` actor's details panel has a **Footie | Characters** section:
   - The overlay also covers skin under the kit in the kit colours, so a thigh or shoulder poking through the cloth still reads as cloth.
   - Leave the folders empty to use the meshes below.
 - **PlayerMeshes:** any humanoid skeletal meshes on the UE5 skeleton, such as MetaHumans (exported bodies) or kit models. Players cycle through the list. Each player's materials get the shirt colour through the first parameter found among `Tint`, `Paint Tint`, `BaseColor`, `Base Color`, `Color` and `ShirtColor`, so add one of those to your kit material.
+- **bMotionMatching:** use the Game Animation Sample's motion matching (see below). This is on by default and falls back to PlayerAnimClass when its assets are missing.
 - **PlayerAnimClass:** the locomotion Anim Blueprint. It needs a `DefaultSlot` slot node (the Third Person one has it) so that kicks can play.
 - **Kick animations** (KickPass, KickShot, KickPower, KickCross, KickThrough, KickClear) and **HeaderAnim**: retarget them from `Mocap/` as described below. They default to `/Game/Mocap/Mannequin/A_Kick_*` and `A_Jump_Header`. **KickContactTime** is the moment, in seconds into each clip, when the foot meets the ball (0.8 s; the retargeted kicks are about 1.6 s long). **HeaderContactTime** is the top of the header jump (1.8 s).
 
 Without kick animations the game still plays, but players strike the ball with no leg motion.
+
+## Motion-matched movement (Game Animation Sample)
+Running, turning, stopping, jockeying and idling come from Epic's free **Game Animation Sample** (Fab), driven by motion matching. Kicks, headers, tackles, dives and celebrations still play over it.
+
+1. Create the sample project from Fab (Epic Games Launcher > Develop > Fab > Game Animation Sample > Create project), next to FOOTie.
+2. Copy these folders from its `Content` into FOOTie's `Content`, keeping the same paths, with nothing renamed: `Blueprints`, `Audio`, `Input`, `Misc`, `Characters/UEFN_Mannequin` and `Characters/UE5_Mannequins`. That is about 3 GB.
+3. Enable the sample's plugins in `FOOTie.uproject`: PoseSearch, Chooser, AnimationWarping, MotionWarping, AnimationLocomotionLibrary, AnimationLayering, CurveExpression, Mover, NetworkPrediction, ChaosMover, MoverExamples, MovieSceneAnimMixer, DrawDebugLibrary, SmartObjects, Locomotor, GameplayInteractions, RigLogic, LiveLink, LiveLinkControlRig and HairStrands.
+4. Run `Tools/setup_motion_matching.py`. It lets the Manny kick clips play on the sample's mannequin.
+5. In `/Game/Blueprints/SandboxCharacter_CMC_ABP`, replace the function `Update_PropertiesFromCharacter` with `Tools/motion_matching_props.dsl`. This is the unreal-mcp `BlueprintTools.write_graph_dsl` format; by hand, rebuild the same graph. The function reads the footballer through `UFootieAnimLib`: his CharacterMovement, gait (walk, run or sprint) and whether he faces his run or strafes (jockeying, receiving). It does not read the sample character's interface. Edit the sample's Blueprint itself, not a copy, because the sample's chooser tables only accept that class.
+6. The first Play builds the pose-search databases, which takes a minute or two.
+
+How it works:
+- Each footballer's character mesh becomes the sample's UEFN mannequin, running the sample's CMC motion-matching graph.
+- A hidden Manny attached to it runs `ABP_GenericRetarget`, tagged `RTG_UEFN_to_UE5_Mannequin`. That retargets the pose live onto the UE5 skeleton.
+- The MetaHuman and boots follow that Manny, so bodies and kit fit exactly as before.
+- Use the project's own `SKM_Manny_Simple` as that Manny. The sample's copy has different bones, and the MetaHuman's arms twist.
+- If the sample's assets are missing, or **bMotionMatching** is off on the match actor, the old `PlayerAnimClass` graph is used.
 
 ## Retargeting the mocap
 1. Import `Mocap/CMU_Skeleton.fbx` as a Skeletal Mesh. This creates the CMU skeleton.

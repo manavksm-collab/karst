@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
 #include "FootieTypes.h"
 #include "FootiePlayer.generated.h"
 
@@ -68,6 +69,15 @@ public:
 	void ApplyAppearance(UClass* AppearanceClass, const FFootieKit& Kit);
 	UPROPERTY() AActor* Appearance = nullptr;
 	UPROPERTY() USkeletalMeshComponent* Boots = nullptr;
+	// Motion matching: the character mesh becomes the Game Animation Sample mannequin running its motion-matching
+	// graph (kicks still play in its slot); a hidden Manny attached to it retargets that pose and leads the
+	// MetaHuman, so the players keep their proportions.
+	void EnableMotionMatching(USkeletalMesh* MotionMesh, UClass* MotionAnim, USkeletalMesh* PoseAsset, UClass* RetargetAnim, FName RetargetTag);
+	UPROPERTY() USkeletalMeshComponent* PoseMesh = nullptr;
+	USkeletalMeshComponent* PoseDriver() const { return PoseMesh ? PoseMesh : GetMesh(); }
+	// the gait the motion-matching graph should pick its databases for
+	bool IsMotionSprint() const { return bSprinting && Vel.Size() > 5.2f; }
+	bool IsMotionWalk() const { return !bSprinting && FMath::Max(Vel.Size(), WantVel.Size()) < 2.4f; }
 
 	// GK save bookkeeping
 	bool bSaveDecided = false; int32 SaveWill = -1; float ReactTimer = 0.f, SaveWindow = 0.f; FVector SaveTarget; float SaveTime = 0.f;
@@ -84,4 +94,16 @@ private:
 	FVector LeanVel = FVector::ZeroVector; float LeanRoll = 0.f, LeanPitch = 0.f;
 	void ApplyLean(float Dt);
 	void ApplyBodyRoll();
+};
+
+// Read by the motion-matching Anim Blueprint (/Game/Blueprints/SandboxCharacter_CMC_ABP, Update_PropertiesFromCharacter).
+UCLASS()
+class FOOTIEGAME_API UFootieAnimLib : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+public:
+	UFUNCTION(BlueprintPure, Category = "Footie") static UCharacterMovementComponent* FootieMovement(const AActor* Owner);
+	UFUNCTION(BlueprintPure, Category = "Footie") static bool FootieSprinting(const AActor* Owner);
+	UFUNCTION(BlueprintPure, Category = "Footie") static bool FootieWalking(const AActor* Owner);
+	UFUNCTION(BlueprintPure, Category = "Footie") static bool FootieFacesMovement(const AActor* Owner);
 };

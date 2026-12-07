@@ -728,6 +728,20 @@ void AFootieMatch::SpawnTeams()
 		for (const TCHAR* AssetPath : { TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C"), TEXT("/Game/Characters/Mannequins/Animations/ABP_Manny.ABP_Manny_C"),
 			TEXT("/Game/Characters/Mannequins/Animations/ABP_Quinn.ABP_Quinn_C") })
 			if ((AnimClass = LoadClass<UAnimInstance>(nullptr, AssetPath)) != nullptr) break;
+	// motion matching: the sample's mannequin + motion graph, retargeted live onto a Manny that leads the MetaHuman
+	USkeletalMesh* MMMesh = nullptr; USkeletalMesh* MMPose = nullptr; UClass* MMAnim = nullptr; UClass* MMRetarget = nullptr;
+	if (bMotionMatching)
+	{
+		MMMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/UEFN_Mannequin/Meshes/SKM_UEFN_Mannequin.SKM_UEFN_Mannequin"));
+		MMPose = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/UE5_Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple"));
+		MMAnim = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Blueprints/SandboxCharacter_CMC_ABP.SandboxCharacter_CMC_ABP_C"));
+		MMRetarget = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Blueprints/RetargetedCharacters/ABP_GenericRetarget.ABP_GenericRetarget_C"));
+		if (!MMMesh || !MMPose || !MMAnim || !MMRetarget)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("Footie: Game Animation Sample assets not found, using the basic locomotion graph"));
+			MMMesh = nullptr;
+		}
+	}
 	if (Meshes.Num() == 0) UE_LOG(LogTemp, Warning, TEXT("Footie: no player mesh found. Add the Third Person content pack or set PlayerMeshes on the FootieMatch actor."));
 
 	// character Blueprints (built MetaHumans) to dress the players in
@@ -768,6 +782,8 @@ void AFootieMatch::SpawnTeams()
 			{
 				P->GetMesh()->SetSkeletalMesh(Meshes[i % Meshes.Num()]);
 				if (AnimClass) { P->GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint); P->GetMesh()->SetAnimInstanceClass(AnimClass); }
+				// the project's own Manny leads the MetaHuman (as before); the sample's copy differs in its bones and breaks the arms
+				if (MMMesh) P->EnableMotionMatching(MMMesh, MMAnim, Meshes.Num() ? Meshes[i % Meshes.Num()] : MMPose, MMRetarget, TEXT("RTG_UEFN_to_UE5_Mannequin"));
 			}
 			const bool GK = D.Role == EFootieRole::GK;
 			const FLinearColor Shirt = GK ? (Side == 0 ? FLinearColor(0.1f, 0.7f, 0.15f) : FLinearColor(1.f, 0.4f, 0.f)) : T.Def.Shirt;

@@ -84,12 +84,12 @@ void AFootiePlayer::ApplyAppearance(UClass* AppearanceClass, const FFootieKit& K
 	if (!AppearanceClass || !GetWorld()) return;
 	if (Appearance) { Appearance->Destroy(); Appearance = nullptr; }
 	FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn; SP.Owner = this;
-	Appearance = GetWorld()->SpawnActor<AActor>(AppearanceClass, GetMesh()->GetComponentTransform(), SP);
+	Appearance = GetWorld()->SpawnActor<AActor>(AppearanceClass, PoseDriver()->GetComponentTransform(), SP);
 	if (!Appearance) return;
 	Appearance->SetActorEnableCollision(false);
-	Appearance->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+	Appearance->AttachToComponent(PoseDriver(), FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 	// the mannequin keeps animating (kicks, dives, locomotion) but is not drawn; the character follows its pose
-	USkeletalMeshComponent* Driver = GetMesh();
+	USkeletalMeshComponent* Driver = PoseDriver();
 	Driver->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 	Driver->SetRenderInMainPass(false); Driver->SetRenderInDepthPass(false); Driver->SetCastShadow(false);
 	// not cached in a static: the asset can be re-created in the editor between Play sessions
@@ -197,6 +197,56 @@ void AFootiePlayer::ApplyAppearance(UClass* AppearanceClass, const FFootieKit& K
 			M->SetScalarParameterValue(TEXT("Scale"), Scale);
 		}
 	}
+}
+
+void AFootiePlayer::EnableMotionMatching(USkeletalMesh* MotionMesh, UClass* MotionAnim, USkeletalMesh* PoseAsset, UClass* RetargetAnim, FName RetargetTag)
+{
+	if (!MotionMesh || !MotionAnim || !PoseAsset || !RetargetAnim) return;
+	USkeletalMeshComponent* Src = GetMesh();
+	Src->SetSkeletalMesh(MotionMesh);
+	Src->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	Src->SetAnimInstanceClass(MotionAnim);
+	Src->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Src->SetRenderInMainPass(false); Src->SetRenderInDepthPass(false); Src->SetCastShadow(false);
+	if (!PoseMesh)
+	{
+		PoseMesh = NewObject<USkeletalMeshComponent>(this, TEXT("PoseMesh"));
+		PoseMesh->ComponentTags.Add(RetargetTag);     // ABP_GenericRetarget picks its IK Retargeter by this tag
+		PoseMesh->SetupAttachment(Src);               // ... and copies the pose of the mesh it is attached to
+		PoseMesh->SetSkeletalMesh(PoseAsset);
+		PoseMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		PoseMesh->SetAnimInstanceClass(RetargetAnim);
+		PoseMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		PoseMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		PoseMesh->RegisterComponent();
+		PoseMesh->AddTickPrerequisiteComponent(Src);
+	}
+}
+
+UCharacterMovementComponent* UFootieAnimLib::FootieMovement(const AActor* Owner)
+{
+	const ACharacter* C = Cast<ACharacter>(Owner);
+	return C ? C->GetCharacterMovement() : nullptr;
+}
+
+bool UFootieAnimLib::FootieSprinting(const AActor* Owner)
+{
+	const AFootiePlayer* P = Cast<AFootiePlayer>(Owner);
+	return P && P->IsMotionSprint();
+}
+
+bool UFootieAnimLib::FootieWalking(const AActor* Owner)
+{
+	const AFootiePlayer* P = Cast<AFootiePlayer>(Owner);
+	return P && P->IsMotionWalk();
+}
+
+bool UFootieAnimLib::FootieFacesMovement(const AActor* Owner)
+{
+	const ACharacter* C = Cast<ACharacter>(Owner);
+	const AFootiePlayer* P = Cast<AFootiePlayer>(Owner);
+	if (P && (P->bKicking || P->bDiving)) return true;
+	return !C || C->GetCharacterMovement()->bOrientRotationToMovement;
 }
 
 FVector2D AFootiePlayer::Forward() const
