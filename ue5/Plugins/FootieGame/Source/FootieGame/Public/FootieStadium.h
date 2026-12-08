@@ -34,6 +34,8 @@ public:
 	TArray<FTransform> ScreenSpots;
 	// the LED ribbon: team colours scrolling; Celebrate flashes a colour for a few seconds
 	void Celebrate(const FLinearColor& Color, float Seconds = 8.f);
+	// repaint seats and the LED ribbon for the clubs actually playing
+	void SetTeams(const FLinearColor& Home, const FLinearColor& Away);
 	void Tick(float Dt) override;
 
 private:
@@ -41,6 +43,8 @@ private:
 	UPROPERTY() UInstancedStaticMeshComponent* SeatMesh = nullptr;
 	UPROPERTY() UMaterialInstanceDynamic* Led = nullptr;
 	TArray<FFootieSeat> Seats;
+	TArray<uint8> SeatKind; TArray<float> SeatShade; // 0 home, 1 away, 2 grey, 3 dim home
+	void PaintSeats();
 	FTransform P2W; float HL = 52.5f, HW = 34.f;
 	FLinearColor HomeC, AwayC, FlashC; float FlashTime = 0.f;
 

@@ -27,7 +27,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) bool bKicking = false;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) bool bHolding = false;   // keeper holding the ball
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) bool bDiving = false;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) bool bKickLeft = false;  // the current kick is struck with the left foot
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) bool bKickLeft = false;
+	double TrickAt = -100.0;  // last feint / fake shot: defenders do not fall for the same trick twice in a row  // the current kick is struck with the left foot
 	UPROPERTY(VisibleAnywhere) UStaticMeshComponent* TeamRing;           // coloured disc under the feet
 
 	UPROPERTY() AFootieMatch* Match = nullptr;

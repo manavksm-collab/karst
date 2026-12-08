@@ -256,6 +256,13 @@ How it works:
 - The AI (team shape, support, runs, pressing, marking, carrier decisions, goalkeeping) and the rules (throw-ins, corners, goal kicks, fouls, penalties, offside, halves with stoppage time) are ported from `../soccer/src/ai.js` and `match.js`.
 - Settings on the actor: Home and Away teams (left empty, they come from the club catalogue via HomeClub / AwayClub), match length, difficulty, CPU-vs-CPU autoplay, setup menu on/off, and grass colours.
 - **Footie | Audio**: every sound slot, plus Volume. **Footie | Stadium**: dressing and floodlight towers on/off, real floodlight lamps (off by day); the crowd meshes and materials; the crowd's spacing, cap and the height band above the pitch where spectators are seated (they only go on slopes that face the pitch). **Footie | Replay**: goal replays on/off, length and slow-motion speed.
+- Fair play:
+  - **Offside:** it applies to headers, flick-ons, and an offside player deflecting the ball. It never applies from a throw-in.
+  - **Keepers:** a keeper may not handle a deliberate pass or throw-in from a teammate. A keeper holding the ball can't be challenged.
+  - **Throw-ins:** a throw-in can't score directly; it's a goal kick, or a corner if it goes into the thrower's own net.
+  - **Stoppage time:** stalling over your own restart is added on. An attack near goal can delay the whistle by no more than 1.5 minutes.
+  - **Tricks:** a repeated feint or fake shot within four seconds rarely fools anyone. Knock-ons are capped at sprint speed and cost stamina.
+  - **Leaving a match:** a league or cup match you leave counts as a 3-0 defeat, or the real score if that was worse. This covers quitting, restarting and closing the game.
 - Replays record every player's position, facing and velocity, the ball, and every kick or header clip at 30 Hz. Playback drives the characters through their own movement at a slowed global time dilation, so their locomotion and kick animations play in slow motion too.
 
 Motion data: CMU Graphics Lab Motion Capture Database (mocap.cs.cmu.edu), created with funding from NSF EIA-0196217.

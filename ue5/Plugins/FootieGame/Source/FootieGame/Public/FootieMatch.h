@@ -181,6 +181,10 @@ public:
 	// career (league season and cup), saved between sessions
 	UPROPERTY() UFootieSave* Career = nullptr;
 	EFootieMode Mode = EFootieMode::Exhibition;
+	// a league / cup match under way and not yet recorded: walking out of it (quit, restart, closing the game) is a forfeit
+	bool bResultPending = false;
+	bool IsCompetitionLive() const { return bResultPending && Mode != EFootieMode::Exhibition; }
+	void Forfeit();
 	int32 CompFixture = INDEX_NONE;   // league fixture being played
 	FString CompResult;               // what the full-time panel says about the competition
 	static const TCHAR* AssistName(int32 I);
@@ -337,7 +341,7 @@ private:
 	UPROPERTY() AFootieStadium* Stadium = nullptr;
 	// animated crowd
 	enum EFanAct : uint8 { FanIdle, FanIdle2, FanClap, FanCheer, FanDespair, FanChant, FanBoo, FanNumActs };
-	struct FFan { int32 Part = 0; int32 Index = 0; uint8 Side = 2; uint8 Act = FanIdle; float Until = 0.f; float Seed = 0.f; };
+	struct FFan { int32 Part = 0; int32 Index = 0; uint8 Side = 2; uint8 Kit = 0; uint8 Act = FanIdle; float Until = 0.f; float Seed = 0.f; };
 	TArray<FFan> Fans;
 	UPROPERTY() TArray<UInstancedStaticMeshComponent*> FanParts;
 	TArray<FVector2f> FanClips;     // start/end frame of each EFanAct clip in the baked textures
@@ -404,6 +408,10 @@ private:
 	UPROPERTY() AFootiePlayer* Taker = nullptr;
 	TSet<AFootiePlayer*> OffsideSet; int32 OffsideTeam = -1;
 	struct FPassInfo { int32 Team = -1; AFootiePlayer* To = nullptr; AFootiePlayer* From = nullptr; } PassInfo;
+	AFootiePlayer* ThrowInBy = nullptr; // a throw-in nobody else has touched yet: it cannot score directly
+	void SnapshotOffside(int32 Team, AFootiePlayer* Kicker);
+	bool CallOffside(AFootiePlayer* P);   // P plays the ball from an offside position: whistle, free kick
+	void ApplyTeamColors();             // stadium seats, LED ribbon and fans in the colours of the clubs actually playing
 	TWeakObjectPtr<AFootiePlayer> LastPasser; double LastPassAt = -10.0;
 	TFunction<void()> Pending; float PendingAt = 0.f;
 	int32 CamMode = 0; FVector CamFocus = FVector::ZeroVector; bool bCamInit = false;

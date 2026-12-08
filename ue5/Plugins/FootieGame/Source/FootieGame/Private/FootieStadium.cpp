@@ -255,8 +255,7 @@ void AFootieStadium::Build(const FTransform& PitchToWorld, float HalfL, float Ha
 	}
 	FRandomStream Rand(1878);
 	const float Yaw0 = P2W.Rotator().Yaw;
-	const FLinearColor Grey(0.62f, 0.63f, 0.65f), Dim = HomeC * 0.55f;
-	TArray<FTransform> SeatXf; TArray<float> SeatData;
+	TArray<FTransform> SeatXf;
 	auto Row = [&](int32 Mask, float D, float Z, uint8 Tier, float Row01, int32 RowIdx)
 	{
 		float S = 0.f;
@@ -278,9 +277,8 @@ void AFootieStadium::Build(const FTransform& PitchToWorld, float HalfL, float Ha
 				const FVector Local(Q.X, Q.Y, Z);
 				SeatXf.Add(FTransform(FRotator(0, Yaw, 0), W(Local)));
 				const int32 Block = FMath::FloorToInt(Arc / 11.f);
-				FLinearColor C = Tier == 0 ? (Stand == 2 ? AwayC : HomeC) : ((Block + RowIdx / 6) % 2 ? Grey : Dim);
-				C *= Rand.FRandRange(0.92f, 1.f);
-				SeatData.Append({ C.R, C.G, C.B });
+				SeatKind.Add(Tier == 0 ? (Stand == 2 ? 1 : 0) : ((Block + RowIdx / 6) % 2 ? 2 : 3));
+				SeatShade.Add(Rand.FRandRange(0.92f, 1.f));
 				FFootieSeat Seat;
 				Seat.At = GetActorTransform().TransformPosition(W(Local)); Seat.Yaw = Yaw + Yaw0; Seat.Tier = Tier; Seat.Stand = Stand; Seat.Row01 = Row01;
 				Seats.Add(Seat);
@@ -290,15 +288,32 @@ void AFootieStadium::Build(const FTransform& PitchToWorld, float HalfL, float Ha
 	};
 	for (int32 i = 0; i < NL; ++i) Row(All, i * T1 + 0.42f, Z0 + i * R1, 0, i / float(NL - 1), i);
 	for (int32 j = 0; j < NU; ++j) Row(Up, DU + j * T2 + 0.42f, ZU0 + j * R2, 1, j / float(NU - 1), j);
-	if (SeatMesh)
-	{
-		SeatMesh->AddInstances(SeatXf, false, false);
-		for (int32 i = 0; i < SeatXf.Num(); ++i)
-			SeatMesh->SetCustomData(i, TArrayView<const float>(SeatData.GetData() + i * 3, 3), false);
-		SeatMesh->MarkRenderStateDirty();
-	}
+	if (SeatMesh) SeatMesh->AddInstances(SeatXf, false, false);
+	PaintSeats();
 
 	UE_LOG(LogTemp, Log, TEXT("Footie: stadium built, %d seats"), Seats.Num());
+}
+
+void AFootieStadium::PaintSeats()
+{
+	if (!SeatMesh) return;
+	const FLinearColor Grey(0.62f, 0.63f, 0.65f), Dim = HomeC * 0.55f;
+	for (int32 i = 0; i < SeatKind.Num() && i < SeatMesh->GetInstanceCount(); ++i)
+	{
+		const uint8 K = SeatKind[i];
+		const FLinearColor C = (K == 0 ? HomeC : K == 1 ? AwayC : K == 2 ? Grey : Dim) * SeatShade[i];
+		const float D[3] = { C.R, C.G, C.B };
+		SeatMesh->SetCustomData(i, TArrayView<const float>(D, 3), false);
+	}
+	SeatMesh->MarkRenderStateDirty();
+}
+
+void AFootieStadium::SetTeams(const FLinearColor& Home, const FLinearColor& Away)
+{
+	if (Home.Equals(HomeC) && Away.Equals(AwayC)) return;
+	HomeC = Home; AwayC = Away;
+	PaintSeats();
+	if (Led) Led->SetVectorParameterValue(TEXT("ColorA"), HomeC);
 }
 
 void AFootieStadium::Celebrate(const FLinearColor& Color, float Seconds)

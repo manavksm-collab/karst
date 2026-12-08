@@ -212,7 +212,8 @@ void AFootieHUD::DrawHUD()
 		{
 			FD::Rect(Canvas, 0, 0, SW, SH, FLinearColor(0, 0, 0, 0.6f));
 			FD::Text(Canvas, TEXT("PAUSED"), SW / 2, SH * 0.2f, 54 * U, FLinearColor::White, FD::Centre, true, 3 * U);
-			Options({ TEXT("Resume"), TEXT("Restart match"), TEXT("Quit to menu") }, PC->PauseRow, SW / 2, SH * 0.33f);
+			if (Match->IsCompetitionLive()) Options({ TEXT("Resume"), TEXT("Forfeit, play the next match"), TEXT("Forfeit and quit to menu") }, PC->PauseRow, SW / 2, SH * 0.33f);
+			else Options({ TEXT("Resume"), TEXT("Restart match"), TEXT("Quit to menu") }, PC->PauseRow, SW / 2, SH * 0.33f);
 			Controls(SW / 2, SH * 0.6f, U);
 		}
 }
