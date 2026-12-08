@@ -29,6 +29,13 @@
 #include "FootiePitchFX.h"
 #include "FootieBigScreen.h"
 #include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
+#include "GameFramework/GameUserSettings.h"
+#include "Misc/CommandLine.h"
+#include "RenderTimer.h"
+#include "DynamicRHI.h"
+#include "Engine/GameViewportClient.h"
+#include "UnrealClient.h"
 #include "FootieStadium.h"
 #include "AnimToTextureDataAsset.h"
 
@@ -128,6 +135,16 @@ TArray<AFootiePlayer*> AFootieMatch::AllPlayers() const
 void AFootieMatch::BeginPlay()
 {
 	Super::BeginPlay();
+	// command line: -FootieWatch starts a CPU v CPU match straight away, -FootieBench=<s> measures it
+	if (FParse::Param(FCommandLine::Get(), TEXT("FootieWatch"))) { bAutoplay = true; bShowMenu = false; }
+	if (FParse::Value(FCommandLine::Get(), TEXT("FootieBench="), Bench.Dur)) { Bench.bOn = true; bAutoplay = true; bShowMenu = false; }
+	{
+		// the player's choice, else High: it holds 60 fps where Ultra does not on every machine
+		int32 Q = 2;
+		GConfig->GetInt(TEXT("Footie"), TEXT("GraphicsLevel"), Q, GGameUserSettingsIni);
+		FParse::Value(FCommandLine::Get(), TEXT("FootieQuality="), Q);
+		ApplyGraphics(FMath::Clamp(Q, 0, 3));
+	}
 	MenuHome = FMath::Clamp(HomeClub, 0, FootieTeams::Num() - 1);
 	MenuAway = FMath::Clamp(AwayClub, 0, FootieTeams::Num() - 1);
 	if (MenuAway == MenuHome) MenuAway = (MenuHome + 1) % FootieTeams::Num();
@@ -329,6 +346,7 @@ void AFootieMatch::MenuInput(const FFootieMenuInput& In)
 		case MR_Len: MenuLen = (MenuLen + In.Side + 5) % 5; break;
 		case MR_Assist: PassAssist = (PassAssist + In.Side + 3) % 3; break;
 		case MR_Watch: bMenuWatch = !bMenuWatch; break;
+		case MR_Graphics: ApplyGraphics((GraphicsLevel + In.Side + 4) % 4); break;
 		default: break;
 		}
 	}
@@ -354,8 +372,8 @@ void AFootieMatch::MenuInput(const FFootieMenuInput& In)
 
 TArray<int32> AFootieMatch::MenuRows() const
 {
-	if (MenuMode == EFootieMode::Exhibition) return { MR_Mode, MR_Home, MR_Away, MR_Tactic, MR_Diff, MR_Len, MR_Assist, MR_Watch, MR_Squad, MR_Go, MR_Quit };
-	return { MR_Mode, MR_Home, MR_Tactic, MR_Diff, MR_Len, MR_Assist, MR_Watch, MR_Squad, MR_Go, MR_Reset, MR_Quit };
+	if (MenuMode == EFootieMode::Exhibition) return { MR_Mode, MR_Home, MR_Away, MR_Tactic, MR_Diff, MR_Len, MR_Assist, MR_Watch, MR_Graphics, MR_Squad, MR_Go, MR_Quit };
+	return { MR_Mode, MR_Home, MR_Tactic, MR_Diff, MR_Len, MR_Assist, MR_Watch, MR_Graphics, MR_Squad, MR_Go, MR_Reset, MR_Quit };
 }
 
 FString AFootieMatch::MenuValue(int32 Row) const
@@ -379,6 +397,7 @@ FString AFootieMatch::MenuValue(int32 Row) const
 	case MR_Assist: return AssistName(PassAssist);
 	case MR_Watch: return bMenuWatch ? TEXT("Watch: CPU vs CPU") : TEXT("Play");
 	case MR_Squad: return TEXT("View squads, roles and playstyles");
+	case MR_Graphics: return GraphicsName(GraphicsLevel);
 	default: return TEXT("");
 	}
 }
@@ -791,7 +810,7 @@ void AFootieMatch::ApplyTeamColors()
 		UInstancedStaticMeshComponent* I = FanParts[F.Part];
 		I->SetCustomDataValue(F.Index, 4, S.R, false); I->SetCustomDataValue(F.Index, 5, S.G, false); I->SetCustomDataValue(F.Index, 6, S.B, false);
 	}
-	for (UInstancedStaticMeshComponent* I : FanParts) if (I) I->MarkRenderStateDirty();
+	for (UInstancedStaticMeshComponent* I : FanParts) if (I) I->MarkRenderInstancesDirty();
 }
 
 bool AFootieMatch::SpawnAnimatedFans(const TArray<FVector>& At, const TArray<float>& Yaw, const TArray<uint8>& Stand)
@@ -816,6 +835,9 @@ bool AFootieMatch::SpawnAnimatedFans(const TArray<FVector>& At, const TArray<flo
 		I->SetCastShadow(false);
 		I->SetMobility(EComponentMobility::Movable);
 		I->SetNumCustomDataFloats(11);
+		// 20 000 small movers: keep them out of GI, distance fields, ray tracing and decals
+		I->bAffectDynamicIndirectLighting = false; I->bAffectDistanceFieldLighting = false; I->bReceivesDecals = false;
+		I->SetVisibleInRayTracing(false); I->bEvaluateWorldPositionOffsetInRayTracing = false;
 		I->RegisterComponent();
 		FanParts.Add(I);
 	}
@@ -910,7 +932,8 @@ void AFootieMatch::UpdateCrowd(float Dt)
 			else if (F.Side != 2 && R < 0.07f + 0.3f * Hype + 0.3f * Hype * Hype) Act = FanChant;
 			SetFanAct(F, Act, FMath::FRandRange(4.f, 10.f), Act == FanClap);
 		}
-		for (int32 P : FanDirty) if (FanParts.IsValidIndex(P)) FanParts[P]->MarkRenderStateDirty();
+		// only the changed instances go to the GPU (a full render-state rebuild of 20 000 fans every frame cost ~20 ms)
+		for (int32 P : FanDirty) if (FanParts.IsValidIndex(P)) FanParts[P]->MarkRenderInstancesDirty();
 		FanDirty.Reset();
 		if (CrowdAudio) CrowdAudio->SetVolumeMultiplier((0.28f + 0.72f * Excite) * Volume);
 		return;
@@ -1018,9 +1041,51 @@ void AFootieMatch::SpawnTeams()
 }
 
 // ====================================================================== tick
+const TCHAR* AFootieMatch::GraphicsName(int32 L) { static const TCHAR* N[] = { TEXT("Performance"), TEXT("Balanced"), TEXT("High"), TEXT("Ultra") }; return N[FMath::Clamp(L, 0, 3)]; }
+
+void AFootieMatch::ApplyGraphics(int32 Level)
+{
+	GraphicsLevel = FMath::Clamp(Level, 0, 3);
+	if (UGameUserSettings* GS = GEngine ? GEngine->GetGameUserSettings() : nullptr)
+	{
+		GS->SetOverallScalabilityLevel(GraphicsLevel);
+		GS->ApplySettings(false);
+		GS->SaveSettings();
+	}
+	if (!FParse::Param(FCommandLine::Get(), TEXT("FootieBench")) && !FCString::Strifind(FCommandLine::Get(), TEXT("FootieBench=")))
+	{
+		GConfig->SetInt(TEXT("Footie"), TEXT("GraphicsLevel"), GraphicsLevel, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+}
+
+void AFootieMatch::BenchTick()
+{
+	const float Real = float(FApp::GetDeltaTime());
+	Bench.T += Real;
+	if (Bench.T < Bench.Warm) return;
+	Bench.Frame.Add(Real * 1000.f);
+	Bench.Game.Add(FPlatformTime::ToMilliseconds(GGameThreadTime));
+	Bench.Render.Add(FPlatformTime::ToMilliseconds(GRenderThreadTime));
+	Bench.Gpu.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles(0)));
+	if (Bench.T < Bench.Warm + Bench.Dur) return;
+	auto Pct = [](TArray<float> V, float P) { V.Sort(); return V.Num() ? V[FMath::Clamp(int32(P * (V.Num() - 1)), 0, V.Num() - 1)] : 0.f; };
+	auto Avg = [](const TArray<float>& V) { float S = 0; for (float X : V) S += X; return V.Num() ? S / V.Num() : 0.f; };
+	const float AvgMs = Avg(Bench.Frame);
+	const FString R = FString::Printf(TEXT("frames %d  avg %.2f ms (%.1f fps)  median %.2f ms  1%% low %.1f fps  worst %.1f ms\ngame thread median %.2f ms  p95 %.2f\nrender thread median %.2f ms  p95 %.2f\nGPU median %.2f ms  p95 %.2f\nfans %d  res %s\n"),
+		Bench.Frame.Num(), AvgMs, 1000.f / FMath::Max(AvgMs, 0.01f), Pct(Bench.Frame, 0.5f), 1000.f / FMath::Max(Pct(Bench.Frame, 0.99f), 0.01f), Pct(Bench.Frame, 1.f),
+		Pct(Bench.Game, 0.5f), Pct(Bench.Game, 0.95f), Pct(Bench.Render, 0.5f), Pct(Bench.Render, 0.95f), Pct(Bench.Gpu, 0.5f), Pct(Bench.Gpu, 0.95f),
+		Fans.Num(), GEngine && GEngine->GameViewport ? *FString::Printf(TEXT("%dx%d"), int32(GEngine->GameViewport->Viewport ? GEngine->GameViewport->Viewport->GetSizeXY().X : 0), int32(GEngine->GameViewport->Viewport ? GEngine->GameViewport->Viewport->GetSizeXY().Y : 0)) : TEXT("?"));
+	UE_LOG(LogTemp, Display, TEXT("Footie bench:\n%s"), *R);
+	FFileHelper::SaveStringToFile(R, *(FPaths::ProjectSavedDir() / TEXT("footie_bench.txt")));
+	Bench.bOn = false;
+	FPlatformMisc::RequestExit(false, TEXT("FootieBench"));
+}
+
 void AFootieMatch::Tick(float Dt)
 {
 	Super::Tick(Dt);
+	if (Bench.bOn) BenchTick();
 	if (!Ball) return;
 	BannerTime = FMath::Max(0.f, BannerTime - Dt);
 	LowerTime = FMath::Max(0.f, LowerTime - Dt);
@@ -2617,6 +2682,7 @@ bool AFootieMatch::StartReplay()
 		P->GetCharacterMovement()->bOrientRotationToMovement = false;
 	}
 	BannerTime = 0; LowerTime = 0; bCamInit = false;
+	for (AFootiePlayer* P : All) if (P) P->SetHairDetail(true); // the replay camera is close: full hair
 	UGameplayStatics::SetGlobalTimeDilation(this, ReplaySpeed);
 	return true;
 }
@@ -2666,7 +2732,10 @@ void AFootieMatch::EndReplay()
 {
 	UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
 	for (AFootiePlayer* P : AllPlayers())
+	{
 		if (P) if (UAnimInstance* AI = P->GetMesh()->GetAnimInstance()) AI->StopAllMontages(0.1f);
+		if (P) P->SetHairDetail(false);
+	}
 	bCamInit = false;
 	State = EFootieState::Goal;
 	Kickoff(1 - LastScorerTeam);

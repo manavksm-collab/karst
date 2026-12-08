@@ -177,6 +177,7 @@ The `FootieMatch` actor's details panel has a **Footie | Characters** section:
   - The overlay also covers skin under the kit in the kit colours, so a thigh or shoulder poking through the cloth still reads as cloth.
   - Leave the folders empty to use the meshes below.
 - **PlayerMeshes:** any humanoid skeletal meshes on the UE5 skeleton, such as MetaHumans (exported bodies) or kit models. Players cycle through the list. Each player's materials get the shirt colour through the first parameter found among `Tint`, `Paint Tint`, `BaseColor`, `Base Color`, `Color` and `ShirtColor`, so add one of those to your kit material.
+- **Graphics** (setup menu): Performance, Balanced, High or Ultra; see Packaging and performance.
 - **bMotionMatching:** use the Game Animation Sample's motion matching (see below). This is on by default and falls back to PlayerAnimClass when its assets are missing.
 - **PlayerAnimClass:** the locomotion Anim Blueprint. It needs a `DefaultSlot` slot node (the Third Person one has it) so that kicks can play.
 - **Kick animations** (KickPass, KickShot, KickPower, KickCross, KickThrough, KickClear) and **HeaderAnim**: retarget them from `Mocap/` as described below. They default to `/Game/Mocap/Mannequin/A_Kick_*` and `A_Jump_Header`. **KickContactTime** is the moment, in seconds into each clip, when the foot meets the ball (0.8 s; the retargeted kicks are about 1.6 s long). **HeaderContactTime** is the top of the header jump (1.8 s).
@@ -249,6 +250,41 @@ How it works:
 3. Create an IK Rig for the CMU skeleton, with chains for spine, head, arms and legs, and the hips as the retarget root. Use the IK Retargeter, with the UE5 mannequin's own IK Rig as the target, to export the clips onto SKM_Manny or a MetaHuman.
 4. **Fix the pelvis.** The CMU FBX translation tracks are in metres while the retargeter treats the source as centimetres, so the retargeted pelvis lands about 96 m up and a metre off to the side, and the body vanishes from the screen while a kick plays. Run `Tools/fix_retargeted_pelvis.py` in the editor (Tools, Execute Python Script). It rescales the pelvis to the mannequin's height and anchors it at the contact frame. Rotations are untouched.
 5. Put the clips in `/Game/Mocap/Mannequin` (the actor's defaults) or assign them to the match actor's slots.
+
+## Packaging and performance
+**Graphics** in the setup menu has four levels: Performance, Balanced, High and Ultra. They map to the engine's overall scalability levels 0–3. The choice is saved in GameUserSettings; a first run uses High.
+
+**Packaging config:** besides the cook folders already in `DefaultGame.ini` (Mocap, Audio, Mannequins, Crowd, Stadium, Kits, MetaHumans), packaging needs:
+- `+DirectoriesToAlwaysCook=(Path="/Game/Footie/Ball")` and `(Path="/Game/Footie/Cook")`.
+- `/Game/Footie/Cook/PAL_RuntimeLoaded`, made by `Tools/make_cook_label.py`. This always-cooked label lists what the game loads by path at runtime: the motion-matching graph, the retarget graph and the sample's mannequins. The cooker follows them to every chooser, pose database and clip.
+- An asset-manager entry for GameFeatureData, which one of the Game Animation Sample's plugins requires:
+  `[/Script/Engine.AssetManagerSettings]`
+  `+PrimaryAssetTypesToScan=(PrimaryAssetType="GameFeatureData",AssetBaseClass="/Script/GameFeatures.GameFeatureData",bHasBlueprintClasses=False,bIsEditorOnly=False,Directories=((Path="/Game/Unused")),SpecificAssets=,Rules=(Priority=-1,ChunkId=-1,bApplyRecursively=True,CookRule=AlwaysCook))`
+- Stage outside OneDrive. OneDrive locks the staging folder.
+
+**Packaging and benchmarking:** `Tools/package_and_bench.ps1` packages the game (Shipping by default, about 2.9 GB). It then runs the built-in benchmark at every graphics level. The benchmark itself works on any build:
+- `FOOTie.exe -FootieBench=45 -FootieQuality=3` plays a CPU-vs-CPU match.
+- After a 10-second warm-up it times frames, the game thread, the render thread and the GPU.
+- It writes `footie_bench.txt` to the Saved folder (`%LOCALAPPDATA%\FOOTie\Saved` for Shipping) and quits.
+- `-FootieWatch` alone just starts a CPU-vs-CPU match.
+
+Shipping, 1080p window, 22 MetaHuman players, about 20 000 animated fans:
+
+| Graphics | Average | 1% low |
+|---|---|---|
+| Ultra | 64 fps | 46 fps |
+| High | 94 fps | 67 fps |
+| Balanced | 101 fps | 75 fps |
+| Performance | 162 fps | 102 fps |
+
+What made the difference (Ultra went from 24 to 64 fps):
+- **Crowd updates:** fan reactions update only the changed instances (`MarkRenderInstancesDirty`), instead of rebuilding the crowd's render state every frame. This saved about 20 ms of render thread.
+- **Hidden meshes:** the hidden animation drivers (the sample mannequin and the Manny) are invisible components, not just undrawn ones.
+- **Player parts:**
+  - Every skinned part (body, outfit, boots) and every groom is left out of the ray-tracing scene.
+  - Physics-body sync with the animation is off, and bounds are fixed.
+  - Hair, beards and eyebrows draw their rigid-mesh level of detail during play, and full strands in replays.
+- **Fans and seats:** they stay out of global illumination, distance fields, ray tracing and decals.
 
 ## How it works
 - `FootieMatch` runs everything in "pitch space": meters, with the origin at the centre spot. It steps at a fixed 120 Hz and converts to world space only for rendering. Footballers are regular `ACharacter`s with CharacterMovement, steered by the match.

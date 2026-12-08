@@ -76,6 +76,8 @@ public:
 	// MetaHuman, so the players keep their proportions.
 	void EnableMotionMatching(USkeletalMesh* MotionMesh, UClass* MotionAnim, USkeletalMesh* PoseAsset, UClass* RetargetAnim, FName RetargetTag);
 	UPROPERTY() USkeletalMeshComponent* PoseMesh = nullptr;
+	// hair: cards from the broadcast distance (strands cost ~3 ms of render thread for 22 players), strands for close-ups
+	void SetHairDetail(bool bClose);
 	USkeletalMeshComponent* PoseDriver() const { return PoseMesh ? PoseMesh : GetMesh(); }
 	// the gait the motion-matching graph should pick its databases for
 	bool IsMotionSprint() const { return bSprinting && Vel.Size() > 5.2f; }

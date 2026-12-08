@@ -416,6 +416,7 @@ void AFootieHUD::Menu()
 		case AFootieMatch::MR_Assist: Label = TEXT("Passing"); break;
 		case AFootieMatch::MR_Watch: Label = TEXT("Control"); break;
 		case AFootieMatch::MR_Squad: Label = TEXT("Squads"); break;
+		case AFootieMatch::MR_Graphics: Label = TEXT("Graphics"); break;
 		case AFootieMatch::MR_Reset: Label = Match->MenuMode == EFootieMode::League ? TEXT("Start a new season") : TEXT("Start a new cup"); break;
 		case AFootieMatch::MR_Quit: Label = TEXT("Quit"); break;
 		default: break;

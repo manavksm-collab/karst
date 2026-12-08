@@ -250,6 +250,8 @@ void AFootieStadium::Build(const FTransform& PitchToWorld, float HalfL, float Ha
 		SeatMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		SeatMesh->SetCastShadow(false);
 		SeatMesh->SetNumCustomDataFloats(3);
+		SeatMesh->bAffectDynamicIndirectLighting = false; SeatMesh->bAffectDistanceFieldLighting = false; SeatMesh->bReceivesDecals = false;
+		SeatMesh->SetVisibleInRayTracing(false);
 		if (SeatMat) SeatMesh->SetMaterial(0, SeatMat);
 		SeatMesh->RegisterComponent();
 	}
@@ -305,7 +307,7 @@ void AFootieStadium::PaintSeats()
 		const float D[3] = { C.R, C.G, C.B };
 		SeatMesh->SetCustomData(i, TArrayView<const float>(D, 3), false);
 	}
-	SeatMesh->MarkRenderStateDirty();
+	SeatMesh->MarkRenderInstancesDirty();
 }
 
 void AFootieStadium::SetTeams(const FLinearColor& Home, const FLinearColor& Away)

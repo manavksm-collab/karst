@@ -13,6 +13,8 @@
 #include "Engine/SkinnedAsset.h"
 #include "ReferenceSkeleton.h"
 #include "Engine/Texture.h"
+#include "GroomComponent.h"
+#include "GroomAsset.h"
 
 namespace
 {
@@ -91,7 +93,9 @@ void AFootiePlayer::ApplyAppearance(UClass* AppearanceClass, const FFootieKit& K
 	// the mannequin keeps animating (kicks, dives, locomotion) but is not drawn; the character follows its pose
 	USkeletalMeshComponent* Driver = PoseDriver();
 	Driver->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-	Driver->SetRenderInMainPass(false); Driver->SetRenderInDepthPass(false); Driver->SetCastShadow(false);
+	// invisible, not just undrawn: no scene proxy work or bone uploads for it, while its pose still updates every frame
+	Driver->SetCastShadow(false); Driver->SetVisibility(false, false);
+	Driver->KinematicBonesUpdateType = EKinematicBonesUpdateToPhysics::SkipAllBones; Driver->bUpdateOverlapsOnAnimationFinalize = false;
 	// not cached in a static: the asset can be re-created in the editor between Play sessions
 	UMaterialInterface* Overlay = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Footie/Stadium/M_KitOverlay.M_KitOverlay"));
 	auto SetKitColour = [](UMaterialInstanceDynamic* MID, const FLinearColor& C)
@@ -131,6 +135,10 @@ void AFootiePlayer::ApplyAppearance(UClass* AppearanceClass, const FFootieKit& K
 		C->SetLeaderPoseComponent(Driver, true);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->bEnableUpdateRateOptimizations = true;
+		// 22 players x 5 skinned parts: keep them out of the ray-tracing rebuild, the physics sync and per-frame bounds
+		C->SetVisibleInRayTracing(false);
+		C->bComponentUseFixedSkelBounds = true;
+		if (USkeletalMeshComponent* SKP = Cast<USkeletalMeshComponent>(C)) { SKP->KinematicBonesUpdateType = EKinematicBonesUpdateToPhysics::SkipAllBones; SKP->bUpdateOverlapsOnAnimationFinalize = false; }
 		const FString N = C->GetName() + TEXT("|") + (C->GetSkinnedAsset() ? C->GetSkinnedAsset()->GetName() : FString());
 		const bool bBody = N.Contains(TEXT("Body")), bFace = N.Contains(TEXT("Face"));
 		if (bFace) continue;
@@ -175,6 +183,7 @@ void AFootiePlayer::ApplyAppearance(UClass* AppearanceClass, const FFootieKit& K
 			C->SetOverlayMaterial(O);
 		}
 	}
+	SetHairDetail(false);
 	// boots: a shell made from this body's own feet (Tools/make_ball_and_boots.py), skinned like the feet,
 	// in the player's boot colour with a contrasting sole, side stripe and laces
 	const FString Dir = FPaths::GetPath(AppearanceClass->GetPathName()), N = FPaths::GetCleanFilename(Dir);
@@ -188,6 +197,7 @@ void AFootiePlayer::ApplyAppearance(UClass* AppearanceClass, const FFootieKit& K
 		Boots->RegisterComponent();
 		Boots->SetLeaderPoseComponent(Driver, true);
 		Boots->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Boots->SetVisibleInRayTracing(false); Boots->bComponentUseFixedSkelBounds = true;
 		if (UMaterialInstanceDynamic* M = Boots->CreateAndSetMaterialInstanceDynamic(0))
 		{
 			M->SetVectorParameterValue(TEXT("BootColor"), Kit.Boots);
@@ -207,7 +217,8 @@ void AFootiePlayer::EnableMotionMatching(USkeletalMesh* MotionMesh, UClass* Moti
 	Src->SetAnimationMode(EAnimationMode::AnimationBlueprint);
 	Src->SetAnimInstanceClass(MotionAnim);
 	Src->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-	Src->SetRenderInMainPass(false); Src->SetRenderInDepthPass(false); Src->SetCastShadow(false);
+	Src->SetCastShadow(false); Src->SetVisibility(false, false);
+	Src->KinematicBonesUpdateType = EKinematicBonesUpdateToPhysics::SkipAllBones; Src->bUpdateOverlapsOnAnimationFinalize = false;
 	if (!PoseMesh)
 	{
 		PoseMesh = NewObject<USkeletalMeshComponent>(this, TEXT("PoseMesh"));
@@ -218,8 +229,32 @@ void AFootiePlayer::EnableMotionMatching(USkeletalMesh* MotionMesh, UClass* Moti
 		PoseMesh->SetAnimInstanceClass(RetargetAnim);
 		PoseMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		PoseMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		PoseMesh->KinematicBonesUpdateType = EKinematicBonesUpdateToPhysics::SkipAllBones; PoseMesh->bUpdateOverlapsOnAnimationFinalize = false;
 		PoseMesh->RegisterComponent();
 		PoseMesh->AddTickPrerequisiteComponent(Src);
+	}
+}
+
+void AFootiePlayer::SetHairDetail(bool bClose)
+{
+	if (!Appearance) return;
+	TArray<UGroomComponent*> Grooms; Appearance->GetComponents<UGroomComponent>(Grooms);
+	for (UGroomComponent* G : Grooms)
+	{
+		if (!G) continue;
+		int32 Lod = -1;
+		if (!bClose && G->GroomAsset)
+		{
+			// prefer the rigid hair mesh (skinned, nothing to interpolate), else cards; a groom with neither keeps strands
+			for (const EGroomGeometryType Want : { EGroomGeometryType::Meshes, EGroomGeometryType::Cards })
+			{
+				for (int32 L = 0; L < G->GroomAsset->GetLODCount() && Lod < 0; ++L)
+					if (G->GroomAsset->GetGeometryType(0, L) == Want) Lod = L;
+				if (Lod >= 0) break;
+			}
+		}
+		G->SetForcedLOD(Lod);
+		G->SetVisibleInRayTracing(false); // hair rebuilt into the ray-tracing scene every frame cost ~1 ms
 	}
 }
 

@@ -170,7 +170,7 @@ public:
 	int32 MenuRow = 0, MenuHome = 0, MenuAway = 1, MenuDiff = 1, MenuLen = 2; bool bMenuWatch = false;
 	int32 PanelRow = 0;
 	// setup menu rows (which ones show depends on the mode)
-	enum EMenuRow : int32 { MR_Mode, MR_Home, MR_Away, MR_Tactic, MR_Diff, MR_Len, MR_Assist, MR_Watch, MR_Squad, MR_Go, MR_Reset, MR_Quit };
+	enum EMenuRow : int32 { MR_Mode, MR_Home, MR_Away, MR_Tactic, MR_Diff, MR_Len, MR_Assist, MR_Watch, MR_Squad, MR_Go, MR_Reset, MR_Quit, MR_Graphics };
 	TArray<int32> MenuRows() const;
 	FString MenuValue(int32 Row) const;
 	int32 MenuMenuIndex(int32 Row) const;
@@ -240,6 +240,14 @@ protected:
 	void BeginPlay() override;
 	void EndPlay(const EEndPlayReason::Type Reason) override;
 	void Tick(float Dt) override;
+	// Benchmark (-FootieBench=<seconds>, with -FootieWatch for CPU v CPU): frame, game, render and GPU times after a
+	// 10 s warm-up, written to Saved/footie_bench.txt, then the game quits
+	struct FBench { bool bOn = false; float Warm = 10.f, Dur = 60.f, T = 0.f; TArray<float> Frame, Game, Render, Gpu; } Bench;
+	void BenchTick();
+	// graphics: 0 Performance, 1 Balanced, 2 High, 3 Ultra (the engine's scalability levels, saved in GameUserSettings)
+	int32 GraphicsLevel = 2;
+	void ApplyGraphics(int32 Level);
+	static const TCHAR* GraphicsName(int32 Level);
 
 private:
 	// setup
