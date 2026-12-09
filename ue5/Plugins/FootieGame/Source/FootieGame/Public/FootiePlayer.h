@@ -28,6 +28,9 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) bool bHolding = false;   // keeper holding the ball
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) bool bDiving = false;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) bool bKickLeft = false;
+	// where the striking boot meets the ball in the kick clip, in the mesh's own space (cm, +X left, +Y forward)
+	FVector KickContact = FVector::ZeroVector;
+	FVector2D FootPrev[2], FootVel[2]; float FootAge[2] = { 0.f, 0.f }; float TouchWait = 0.f;
 	double TrickAt = -100.0;  // last feint / fake shot: defenders do not fall for the same trick twice in a row  // the current kick is struck with the left foot
 	UPROPERTY(VisibleAnywhere) UStaticMeshComponent* TeamRing;           // coloured disc under the feet
 

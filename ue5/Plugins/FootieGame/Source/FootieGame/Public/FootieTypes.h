@@ -148,6 +148,8 @@ struct FFootieInput
 	bool bPassPressed = false, bThroughPressed = false, bSwitchPressed = false, bShootPressed = false;
 	bool bShootReleased = false, bLobReleased = false;
 	bool bPassReleased = false;   // pass fires on release: tap = assisted, hold = more power / longer
+	bool bPassHeld = false;       // defending: hold to match up with the carrier (close him down goal-side)
+	bool bOneTwoHeld = false;     // with the ball: hold with pass / through for a one-two; a tap calls a run
 	bool bChip = false;           // shoot released while the lob button is held
 	// skill moves (one-shot): drag-back, body feint (side from the move input), knock-on, fake shot
 	bool bDragBack = false, bFeint = false, bKnockOn = false, bFakeShot = false;

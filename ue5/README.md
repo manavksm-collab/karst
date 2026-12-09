@@ -53,9 +53,15 @@ With a controller:
 - **Rumble:** your passes, shots, tackles, duels and goals rumble the pad, as do shots off the woodwork.
 - **Camera:** goals, rockets, saves and the woodwork jolt the broadcast camera.
 
-Goals have round posts and crossbar, thin stanchions and a see-through mesh net with a sloping back (the ball physics follows the same net shape). Keepers dive at full stretch. The advertising boards carry invented sponsors and rotate like LED boards.
+Goals have round posts and crossbar, thin stanchions and a see-through mesh net with a sloping back (the ball physics follows the same net shape). The net gives: the ball stretches it and is soaked up, and the mesh bulges around the ball, then ripples back (also in replays). Keepers get set as a shot is shaped, dive high or low at full stretch, and gather the ball differently by height: a scoop, a chest catch or a high catch. The advertising boards carry invented sponsors and rotate like LED boards.
 
 Play: hold-to-charge passing (tap for an assisted pass to feet, hold for a driven one), standing and sliding tackles, chips, finesse shots, through balls, crosses, jockeying and calling a press. The referee books reckless challenges and sends players off (a second yellow, or a dangerous lunge or professional foul), and plays advantage when the fouled side keeps the ball. At throw-ins, corners, free kicks, goal kicks and penalties the players run to their positions; the taker steps up to the ball before the restart is taken. Skill moves: drag-back, body feint (wrong-foots defenders in front), knock-on and fake shot; the AI uses them too, more often with better dribblers.
+
+Build-up play:
+- **One-two:** hold Q / LB and pass. You burst past your man, and the next pass from the player you found goes back into your path (through ball for a longer one). The CPU plays give-and-gos too, first time.
+- **Call a run:** tap Q / LB on the ball. The best-placed team-mate attacks the space behind for a few seconds.
+- **Match-up:** when defending, hold J / A to close the carrier down goal-side and stay with him; the stick changes the angle you show him. It nicks the ball when he lets it run off his foot. A tap of J / A next to him is still a standing tackle.
+- **First touch:** hold sprint as the ball arrives for a sharp touch pushed into space, or jockey (LT) to kill it dead and pick a pass.
 
 Playing roles and playstyles. Every player has a playing role, which decides how he moves off the ball:
 - **Forwards:** poacher, target forward, false nine.
@@ -243,6 +249,13 @@ How it works:
 - The MetaHuman and boots follow that Manny, so bodies and kit fit exactly as before.
 - Use the project's own `SKM_Manny_Simple` as that Manny. The sample's copy has different bones, and the MetaHuman's arms twist.
 - If the sample's assets are missing, or **bMotionMatching** is off on the match actor, the old `PlayerAnimClass` graph is used.
+
+## Kick contact and keeper clips
+The motion-matching graph's leg IK pulls each foot to its `ik_foot_l` / `ik_foot_r` bone. Retargeted mocap never keyed those bones, so they stayed at the reference pose and the kicking foot was glued to the turf mid-strike. `Tools/fix_ik_bones.py` keys the IK foot and hand bones onto the real limbs, every frame, in every clip in `/Game/Mocap/Mannequin`. Run it again after adding or re-authoring a clip there.
+
+- **Kicks:** the kick clips' contact frame (0.833 s) and the spot where the boot meets the ball were measured from the clips. During the wind-up, the ball is set on that spot. The clip plays from the start of its backswing, with its tempo fitted so the contact frame lands on the hit. With `-LogCmds="LogTemp Verbose"`, every kick logs how close the boot came. On a CPU match, kicks of a held ball average about 0.15-0.2 m from the ball's centre, about one ball radius.
+- **Dribbling:** a touch is made by a boot. When one is due, the carrier waits up to a stride for a foot to swing through the ball, and the ball leaves from that foot.
+- **Keepers:** `Tools/make_gk_anims.py` authors `A_GK_Set`, `A_GK_DiveHigh`, `A_GK_DiveLow`, `A_GK_CatchChest`, `A_GK_CatchHigh` and `A_GK_Scoop` on the mannequin over the idle, posed with two-bone IK. Run `fix_ik_bones.py` after it.
 
 ## Retargeting the mocap
 1. Import `Mocap/CMU_Skeleton.fbx` as a Skeletal Mesh. This creates the CMU skeleton.

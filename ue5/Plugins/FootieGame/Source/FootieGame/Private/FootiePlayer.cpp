@@ -1,5 +1,6 @@
 #include "FootiePlayer.h"
 #include "FootieMatch.h"
+#include "FootieBall.h"
 #include "AIController.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -356,20 +357,25 @@ void AFootiePlayer::StartKick(EFootieKick Kind, float Lead, bool bLeftFoot, TFun
 {
 	bKicking = true; bKickLeft = bLeftFoot; KickTimer = Lead; PendingHit = MoveTemp(OnHit);
 	if (!Match) return;
-	// start the clip so its contact frame lines up with the hit
-	// a side-foot pass is quick and short in the backswing, a driven shot is wound up: the clip's tempo follows,
-	// and it starts so that its contact frame lands exactly on the hit
-	float Rate = 1.f;
+	// Measured from the clips (right foot; the _L clips mirror X): where the boot meets the ball at the contact
+	// frame, and when the backswing starts. The ball is set up on that spot during the wind-up, and the clip plays
+	// from the start of its backswing, its tempo stretched or squeezed so the contact frame lands on the hit.
+	FVector C(-64.f, 13.f, 0.f); float Wind = 0.45f;
 	switch (Kind)
 	{
-	case EFootieKick::Pass: Rate = 1.22f; break;
-	case EFootieKick::Through: Rate = 1.12f; break;
-	case EFootieKick::Power: Rate = 0.92f; break;
-	case EFootieKick::Clear: Rate = 1.05f; break;
-	case EFootieKick::Tackle: Rate = 1.25f; break;
+	case EFootieKick::Through: C = FVector(-61.f, 2.f, 0.f); Wind = 0.45f; break;
+	case EFootieKick::Shot: C = FVector(-68.f, 25.f, 0.f); Wind = 0.38f; break;
+	case EFootieKick::Power: C = FVector(-53.f, 30.f, 0.f); Wind = 0.33f; break;
+	case EFootieKick::Cross: C = FVector(-69.f, 33.f, 0.f); Wind = 0.38f; break;
+	case EFootieKick::Clear: case EFootieKick::Tackle: C = FVector(-62.f, 18.f, 0.f); Wind = Kind == EFootieKick::Tackle ? 0.55f : 0.42f; break;
 	default: break;
 	}
-	if (UAnimSequenceBase* Anim = Match->KickAnimFor(Kind, bLeftFoot)) PlayOneShot(Anim, FMath::Max(0.f, Match->KickContactTime - Lead * Rate), true, Rate);
+	C.X *= 0.88f;                 // the game mannequin stands a little narrower than the mocap actor
+	if (bLeftFoot) C.X = -C.X;
+	KickContact = C;
+	const float Contact = Match->KickContactTime;
+	const float Rate = FMath::Clamp((Contact - Wind) / FMath::Max(Lead, 0.05f), 0.85f, 1.6f);
+	if (UAnimSequenceBase* Anim = Match->KickAnimFor(Kind, bLeftFoot)) PlayOneShot(Anim, FMath::Max(0.f, Contact - Lead * Rate + Rate / 60.f), true, Rate); // a montage shows from the next frame
 }
 
 void AFootiePlayer::PlayOneShot(UAnimSequenceBase* Anim, float StartAt, bool bRecord, float Rate)
@@ -403,7 +409,7 @@ void AFootiePlayer::StartDive(float Side, float Height)
 	// head leads: roll the top of the body towards the dive side
 	DiveRollSign = FVector::DotProduct(Lateral, GetActorRightVector()) >= 0.f ? -1.f : 1.f;
 	LaunchCharacter(Lateral * (480.f + 120.f * (1.f - DiveHeight)) + FVector(0, 0, 230.f + DiveHeight * 300.f), true, true);
-	if (UAnimSequenceBase* A = Match->DiveAnimation()) PlayOneShot(A, 0.f);
+	if (UAnimSequenceBase* A = Match->DiveAnimation(DiveHeight)) PlayOneShot(A, 0.f);
 }
 
 void AFootiePlayer::ApplyBodyRoll()
@@ -423,7 +429,21 @@ void AFootiePlayer::Tick(float Dt)
 	if (bKicking)
 	{
 		KickTimer -= Dt;
-		if (KickTimer <= 0.f && PendingHit) { auto Fn = MoveTemp(PendingHit); PendingHit = nullptr; Fn(); }
+		if (KickTimer <= 0.f && PendingHit)
+		{
+			// contact check (-LogCmds="LogTemp Verbose"): how close the boot really came to the ball
+			if (Match && Match->Ball && UE_LOG_ACTIVE(LogTemp, Verbose))
+			{
+				const FTransform MT = GetMesh()->GetComponentTransform();
+				const FVector FootM = MT.InverseTransformPositionNoScale(GetMesh()->GetSocketLocation(bKickLeft ? FName("ball_l") : FName("ball_r")));
+				const FVector BallM = MT.InverseTransformPositionNoScale(Match->PitchToWorld.TransformPosition(Match->Ball->Pos * 100.f));
+				UAnimInstance* AI = GetMesh()->GetAnimInstance();
+				UE_LOG(LogTemp, Verbose, TEXT("Footie: kick contact, boot to ball %.2f m  foot(%.0f,%.0f,%.0f) ball(%.0f,%.0f,%.0f) want(%.0f,%.0f) montage %d holder %d"),
+					FVector2D::Distance(Match->FootPitch(this, bKickLeft), FVector2D(Match->Ball->Pos.X, Match->Ball->Pos.Y)),
+					FootM.X, FootM.Y, FootM.Z, BallM.X, BallM.Y, BallM.Z, KickContact.X, KickContact.Y, AI && AI->IsAnyMontagePlaying() ? 1 : 0, Match->Ball->Holder == this ? 1 : 0);
+			}
+			auto Fn = MoveTemp(PendingHit); PendingHit = nullptr; Fn();
+		}
 		if (KickTimer < -0.35f) { bKicking = false; KickFaceYaw.Reset(); }
 	}
 	if (bDiving) { DiveTimer -= Dt; if (DiveTimer <= 0.f) bDiving = false; }

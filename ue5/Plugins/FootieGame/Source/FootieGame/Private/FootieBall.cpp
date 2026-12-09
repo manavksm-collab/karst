@@ -110,14 +110,35 @@ void AFootieBall::Integrate(FVector& P, FVector& V, FVector& W, float Dt, AFooti
 			}
 		}
 		// inside the goal: the net soaks up the ball
-		const bool InX = S * P.X > HalfL && S * P.X < HalfL + GoalDepth, InY = FMath::Abs(P.Y) < GoalHalfW, InZ = P.Z < GoalH;
+		const bool InX = S * P.X > HalfL && S * P.X < HalfL + GoalDepth + 0.5f, InY = FMath::Abs(P.Y) < GoalHalfW, InZ = P.Z < GoalH;
 		if (InX && InY && InZ)
 		{
 			if (Ev && Ev->InGoal == 0 && S * Prev.X <= HalfL + 0.02f) Ev->InGoal = S;
 			const float Back = HalfL + NetBackAt(P.Z) - BallR; // sloping back net
-			if (S * P.X > Back) { P.X = S * Back; V.X *= -0.12f; V.Z *= 0.5f; V.Y *= 0.5f; if (Ev) Ev->bHitNet = true; }
-			if (FMath::Abs(P.Y) > GoalHalfW - BallR) { P.Y = FMath::Sign(P.Y) * (GoalHalfW - BallR); V.Y *= -0.15f; V.X *= 0.6f; }
-			if (P.Z > GoalH - BallR) { P.Z = GoalH - BallR; V.Z *= -0.1f; }
+			// the mesh gives: the ball stretches the net (a stiff spring that soaks up the pace), then drops out of it
+			const float NetGive = 0.42f;
+			if (S * P.X > Back)
+			{
+				const float Pen = S * P.X - Back;
+				if (Ev && Pen < 0.03f && S * V.X > 2.f) Ev->bHitNet = true;
+				V.X -= S * Pen * 950.f * Dt;
+				V *= FMath::Max(0.f, 1.f - (S * V.X < 0.f ? 45.f : 10.f) * Dt); // the mesh soaks it up: little comes back out
+				if (Pen > NetGive) { P.X = S * (Back + NetGive); if (S * V.X > 0) V.X *= -0.1f; }
+			}
+			const float SideIn = GoalHalfW - BallR;
+			if (FMath::Abs(P.Y) > SideIn)
+			{
+				const float Pen = FMath::Abs(P.Y) - SideIn, Sg = FMath::Sign(P.Y);
+				if (Ev && Pen < 0.03f && Sg * V.Y > 2.f) Ev->bHitNet = true;
+				V.Y -= Sg * Pen * 950.f * Dt; V *= FMath::Max(0.f, 1.f - (Sg * V.Y < 0.f ? 40.f : 10.f) * Dt);
+				if (Pen > BallR * 0.85f) { P.Y = Sg * (SideIn + BallR * 0.85f); if (Sg * V.Y > 0) V.Y *= -0.1f; }
+			}
+			if (P.Z > GoalH - BallR)
+			{
+				const float Pen = P.Z - (GoalH - BallR);
+				V.Z -= Pen * 950.f * Dt; V *= FMath::Max(0.f, 1.f - 9.f * Dt);
+				if (Pen > BallR * 0.85f) { P.Z = GoalH - BallR * 0.15f; if (V.Z > 0) V.Z *= -0.1f; }
+			}
 		}
 	}
 }

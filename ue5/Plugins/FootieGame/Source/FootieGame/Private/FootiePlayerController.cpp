@@ -115,6 +115,8 @@ void AFootiePlayerController::PlayerTick(float Dt)
 	In.bPassPressed = Pressed({ EKeys::J, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom });
 	In.bThroughPressed = Pressed({ EKeys::L, EKeys::Gamepad_FaceButton_Top });
 	In.bSwitchPressed = Pressed({ EKeys::Q, EKeys::Gamepad_LeftShoulder });
+	In.bOneTwoHeld = Down({ EKeys::Q, EKeys::Gamepad_LeftShoulder });
+	In.bPassHeld = Down({ EKeys::J, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom });
 	In.bShootPressed = Pressed({ EKeys::K, EKeys::Gamepad_FaceButton_Right });
 
 	// skill moves: R drag-back, F body feint, G fake shot, double-tap Shift knock-on;

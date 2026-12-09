@@ -370,8 +370,8 @@ void AFootieHUD::Controls(float CX, float Y, float U)
 {
 	const FLinearColor C(0.85f, 0.88f, 0.92f);
 	Text(TEXT("Move WASD / left stick    Sprint Shift / RT    Pass J, Space / A (tap = to feet, hold = driven)    Shoot K (hold) / B"), CX, Y, C, 0.95f * U, true);
-	Text(TEXT("Through ball L / Y    Lob or cross I (hold) / X    Chip: hold I, tap K    Finesse E + K / RB + B    Jockey E / LT"), CX, Y + 32 * U, C, 0.95f * U, true);
-	Text(TEXT("Switch player Q / LB    Defending: J / A stand tackle, K / B slide tackle, L / Y call press    Camera C / Back    Pause P, Esc / Start"), CX, Y + 64 * U, C, 0.95f * U, true);
+	Text(TEXT("Through ball L / Y    Lob or cross I (hold) / X    Chip: hold I, tap K    Finesse E + K / RB + B    Jockey E / LT    One-two: hold Q / LB + pass    Call a run: tap Q / LB    Receiving: RT sharp touch, LT stop touch"), CX, Y + 32 * U, C, 0.95f * U, true);
+	Text(TEXT("Switch player Q / LB    Defending: J / A tackle (hold = match-up), K / B slide, L / Y call press    Camera C / Back    Pause P, Esc / Start"), CX, Y + 64 * U, C, 0.95f * U, true);
 	Text(TEXT("Skills: R drag-back, F body feint, double-tap Shift knock-on, G fake shot (pad: flick right stick back / sideways / forward, L3 fake shot)"), CX, Y + 96 * U, C, 0.95f * U, true);
 	Text(TEXT("Xbox / PlayStation pads: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2, Back / Start = Share / Options"), CX, Y + 128 * U, FLinearColor(0.65f, 0.85f, 1.f), 0.95f * U, true);
 }
