@@ -366,14 +366,24 @@ void AFootieHUD::StepConfetti(float Dt, float U)
 	}
 }
 
-void AFootieHUD::Controls(float CX, float Y, float U)
+void AFootieHUD::Controls(float CX, float Y, float U, float MaxBottom)
 {
-	const FLinearColor C(0.85f, 0.88f, 0.92f);
-	Text(TEXT("Move WASD / left stick    Sprint Shift / RT    Pass J, Space / A (tap = to feet, hold = driven)    Shoot K (hold) / B"), CX, Y, C, 0.95f * U, true);
-	Text(TEXT("Through ball L / Y    Lob or cross I (hold) / X    Chip: hold I, tap K    Finesse E + K / RB + B    Jockey E / LT    One-two: hold Q / LB + pass    Call a run: tap Q / LB    Receiving: RT sharp touch, LT stop touch"), CX, Y + 32 * U, C, 0.95f * U, true);
-	Text(TEXT("Switch player Q / LB    Defending: J / A tackle (hold = match-up), K / B slide, L / Y call press    Camera C / Back    Pause P, Esc / Start"), CX, Y + 64 * U, C, 0.95f * U, true);
-	Text(TEXT("Skills: R drag-back, F body feint, double-tap Shift knock-on, G fake shot (pad: flick right stick back / sideways / forward, L3 fake shot)"), CX, Y + 96 * U, C, 0.95f * U, true);
-	Text(TEXT("Xbox / PlayStation pads: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2, Back / Start = Share / Options"), CX, Y + 128 * U, FLinearColor(0.65f, 0.85f, 1.f), 0.95f * U, true);
+	// one line per group, shrunk to fit the screen so nothing runs off the edges or into its neighbour
+	const FLinearColor C(0.85f, 0.88f, 0.92f), Pad(0.65f, 0.85f, 1.f);
+	const TCHAR* L[] = {
+		TEXT("Move WASD / left stick    Sprint Shift / RT    Pass J, Space / A (tap = to feet, hold = driven)    Shoot K (hold) / B"),
+		TEXT("Through ball L / Y    Lob or cross I (hold) / X    Chip: hold I, tap K    Finesse E + K / RB + B    Jockey E / LT"),
+		TEXT("One-two: hold Q / LB and pass    Call a run: tap Q / LB    Receiving: hold RT for a sharp touch, LT to kill it dead"),
+		TEXT("Switch player Q / LB    Defending: J / A tackle (hold = match-up), K / B slide, L / Y call press    Camera C / Back    Pause P, Esc / Start"),
+		TEXT("Skills: R drag-back, F body feint, double-tap Shift knock-on, G fake shot (pad: flick right stick back / sideways / forward, L3 fake shot)"),
+		TEXT("Xbox / PlayStation pads: A = Cross, B = Circle, X = Square, Y = Triangle, LB / RB = L1 / R1, LT / RT = L2 / R2, Back / Start = Share / Options") };
+	float Widest = 1.f;
+	for (const TCHAR* S : L) Widest = FMath::Max(Widest, (float)FD::Measure(S, 17.f * 0.95f * U).X);
+	// short of room (a tall menu, a small window): tighten the lines and the type together
+	const int32 N = UE_ARRAY_COUNT(L);
+	const float Fit = MaxBottom > Y ? FMath::Clamp((MaxBottom - Y) / (N * 28.f * U), 0.7f, 1.f) : 1.f;
+	const float Sc = 0.95f * U * FMath::Min(Fit, Canvas->ClipX * 0.94f / Widest);
+	for (int32 i = 0; i < N; ++i) Text(L[i], CX, Y + i * 28.f * U * Fit, i == N - 1 ? Pad : C, Sc, true);
 }
 
 void AFootieHUD::Options(const TArray<FString>& Items, int32 Selected, float CX, float Y)
@@ -452,6 +462,7 @@ void AFootieHUD::Menu()
 		Y += RH + 7 * U;
 	}
 	Text(TEXT("Up / Down to choose, Left / Right to change, Enter / Space / A to confirm"), X0 + W / 2, Y + 12 * U, FLinearColor(0.8f, 0.85f, 0.9f), 0.95f * U, true);
+	MenuBottomY = Y + 40 * U;
 
 	// competition panel on the right: league table or cup bracket
 	if (bSide && Car)
@@ -509,7 +520,8 @@ void AFootieHUD::Menu()
 			}
 		}
 	}
-	if (!bSide && !Match->bShowSquad) Controls(SW / 2, SH - 175 * U, U);
+	// the controls go under the menu's own hint line, never on top of it
+	if (!bSide && !Match->bShowSquad) Controls(SW / 2, FMath::Max(SH - 6 * 28 * U - 12 * U, MenuBottomY + 10 * U), U, SH - 10 * U);
 
 	// squad sheet
 	if (Match->bShowSquad)

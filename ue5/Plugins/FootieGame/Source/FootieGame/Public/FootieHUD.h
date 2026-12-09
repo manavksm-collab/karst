@@ -33,6 +33,7 @@ private:
 	void Stats(float CX, float Y);
 	void Menu();
 	void Options(const TArray<FString>& Items, int32 Selected, float CX, float Y);
-	void Controls(float CX, float Y, float U);
+	void Controls(float CX, float Y, float U, float MaxBottom = 0.f);
+	float MenuBottomY = 0.f;
 	void StepConfetti(float Dt, float U);
 };

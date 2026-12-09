@@ -1089,8 +1089,10 @@ void AFootieMatch::BenchTick()
 		Bench.Frame.Num(), AvgMs, 1000.f / FMath::Max(AvgMs, 0.01f), Pct(Bench.Frame, 0.5f), 1000.f / FMath::Max(Pct(Bench.Frame, 0.99f), 0.01f), Pct(Bench.Frame, 1.f),
 		Pct(Bench.Game, 0.5f), Pct(Bench.Game, 0.95f), Pct(Bench.Render, 0.5f), Pct(Bench.Render, 0.95f), Pct(Bench.Gpu, 0.5f), Pct(Bench.Gpu, 0.95f),
 		Fans.Num(), GEngine && GEngine->GameViewport ? *FString::Printf(TEXT("%dx%d"), int32(GEngine->GameViewport->Viewport ? GEngine->GameViewport->Viewport->GetSizeXY().X : 0), int32(GEngine->GameViewport->Viewport ? GEngine->GameViewport->Viewport->GetSizeXY().Y : 0)) : TEXT("?"));
-	UE_LOG(LogTemp, Display, TEXT("Footie bench:\n%s"), *R);
-	FFileHelper::SaveStringToFile(R, *(FPaths::ProjectSavedDir() / TEXT("footie_bench.txt")));
+	const FString RP = R + FString::Printf(TEXT("passes %d/%d and %d/%d completed, shots %d-%d, score %d-%d\n"),
+		Teams[0].PassesOk, Teams[0].Passes, Teams[1].PassesOk, Teams[1].Passes, Teams[0].Shots, Teams[1].Shots, Teams[0].Score, Teams[1].Score);
+	UE_LOG(LogTemp, Display, TEXT("Footie bench:\n%s"), *RP);
+	FFileHelper::SaveStringToFile(RP, *(FPaths::ProjectSavedDir() / TEXT("footie_bench.txt")));
 	Bench.bOn = false;
 	FPlatformMisc::RequestExit(false, TEXT("FootieBench"));
 }
@@ -1212,7 +1214,7 @@ void AFootieMatch::Step(float Dt)
 	if (State == EFootieState::Play) StepSkills(Dt);
 	if (Ball->Holder) Dribble(Ball->Holder, Dt);
 	else if (State != EFootieState::Restart) Ball->Step(Dt);
-	if (State == EFootieState::Play) { Duels(Dt); Saves(); Blocks(); Acquire(); Headers(); Rules(); }
+	if (State == EFootieState::Play) { Duels(Dt); Saves(); Blocks(); Acquire(); BodyContact(); Headers(); Rules(); }
 	if (State == EFootieState::Shootout) ShootoutStep(Dt);
 	// substitutions at a stoppage in the second half, for tired legs (and a chasing side goes direct late on)
 	if (State == EFootieState::Restart && StateTime <= Dt * 1.5f && Clock > 58.f)
@@ -1284,6 +1286,9 @@ void AFootieMatch::Kickoff(int32 Side)
 void AFootieMatch::SetRestart(EFootieRestart Type, int32 Side, FVector2D Spot)
 {
 	FFootieTeam& T = Teams[Side]; FFootieTeam& O = Teams[1 - Side];
+	if (PassInfo.Team >= 0 && PassInfo.From && UE_LOG_ACTIVE(LogTemp, Verbose))
+		UE_LOG(LogTemp, Verbose, TEXT("Footie pass lost: dead ball (restart %d)  kind %d  len %.1f m  launch %.1f m/s  after %.2f s  receiver %.1f m from the ball"),
+			(int32)Type, PassInfo.Kind, FVector2D::Distance(PassInfo.From->Pos, PassInfo.Target), PassInfo.Speed, Now() - PassInfo.At, PassInfo.To ? FVector2D::Distance(PassInfo.To->Pos, XY(Ball->Pos)) : -1.f);
 	Ball->Holder = nullptr; PassInfo = FPassInfo(); OffsideSet.Reset(); AdvantageTeam = -1;
 	RestartTarget.Reset(); RestartFace.Reset();
 	PlaceTeam(T, 1, false, false, false); PlaceTeam(O, 2, false, false, false);
@@ -1528,8 +1533,11 @@ void AFootieMatch::TeamThink(FFootieTeam& T)
 			ChasePoint.Add(P, At);
 			if (Tm < BT) { BT = Tm; Best = P; BP = At; }
 		}
+		// defenders read a pass a beat after it is struck (sooner for those who anticipate, and on harder levels)
+		const float React = Best ? 0.3f - 0.12f * Difficulty - 0.1f * FMath::Min(1.f, Sty(Best, EFootieStyle::Anticipate)) : 0.f;
+		const bool bReading = bPassAir && PassInfo.Team != Side && Now() - PassInfo.At < React;
 		if (PassInfo.Team == Side && PassInfo.To && ChasePoint.Contains(PassInfo.To)) Jobs.Add(PassInfo.To, 1);
-		else if (Best) Jobs.Add(Best, 1);
+		else if (Best && !bReading) Jobs.Add(Best, 1);
 	}
 	if (Phase == 2)
 	{
@@ -1802,7 +1810,7 @@ void AFootieMatch::Dribble(AFootiePlayer* O, float Dt)
 		if (Dd < ND) { ND = Dd; Shield = (O->Pos - D->Pos).GetSafeNormal(); }
 	}
 	const bool bShield = ND < 1.8f && !O->bSprinting && !bSkill;
-	FVector2D Target = O->Pos + (bSkill ? O->SkillDir * (0.36f + Sp * 0.035f) : F * (0.38f + Sp * 0.045f));
+	FVector2D Target = O->Pos + (bSkill ? O->SkillDir * (0.34f + Sp * 0.03f) : F * (0.32f + Sp * 0.032f));
 	// a kick: the ball is set up exactly where the boot will come through it in the clip
 	if (O->bKicking) Target = MeshToPitch(O, O->KickContact);
 	if (bShield) Target += Shield * (0.12f + 0.1f * Drib + 0.06f * Sty(O, EFootieStyle::PressProof));
@@ -1822,7 +1830,7 @@ void AFootieMatch::Dribble(AFootiePlayer* O, float Dt)
 		const FVector2D BallDir = FVector2D(Ball->Vel.X, Ball->Vel.Y).GetSafeNormal();
 		if (FVector2D::DotProduct(BallDir, Want) < 0.6f) O->TouchTimer = FMath::Min(O->TouchTimer, 0.04f + (1 - Drib) * 0.08f);
 		// the touch is made by a boot: when one is due, wait for a foot to come through the ball (a few strides at most)
-		bool bDue = O->TouchTimer <= 0 && (Ahead < 0.42f + Sp * 0.04f || FMath::Abs(Lat) > 0.45f || FVector2D::DotProduct(BallDir, Want) < 0.6f);
+		bool bDue = O->TouchTimer <= 0 && (Ahead < 0.34f + Sp * 0.035f || FMath::Abs(Lat) > 0.45f || FVector2D::DotProduct(BallDir, Want) < 0.6f);
 		int32 Foot = -1;
 		{
 			const FVector2D B2 = XY(Ball->Pos); float BestD = 0.34f;
@@ -1854,7 +1862,7 @@ void AFootieMatch::Dribble(AFootiePlayer* O, float Dt)
 			if (Foot >= 0) { const FVector2D Fp = O->FootPrev[Foot] + F * (BallR + 0.03f); if (FVector2D::Distance(Fp, XY(Ball->Pos)) < 0.3f) { Ball->Pos.X = Fp.X; Ball->Pos.Y = Fp.Y; } }
 			const FVector2D D = (F + Want * 1.4f).GetSafeNormal();
 			const float T = FMath::Clamp(0.48f - O->Data.Dribbling / 380.f, 0.2f, 0.42f) * (O->bSprinting ? 1.3f : 1.f);
-			const float AheadWant = (O->bSprinting ? 1.3f : 0.75f) + (1 - Drib) * 0.4f;
+			const float AheadWant = (O->bSprinting ? 1.05f : 0.55f) + (1 - Drib) * 0.3f;
 			float V = FMath::Clamp(Sp + (AheadWant - FMath::Max(0.f, Ahead)) / T + 0.95f * T * 0.5f, Sp * 0.95f, Sp * 1.45f + 1);
 			// heavy touch: knocking it too far at full tilt, more likely for poor dribblers and under pressure
 			const float PHeavy = O->bSprinting ? FMath::Clamp((0.72f - Drib) * 0.55f + (ND < 3.f ? 0.08f : 0.f), 0.f, 0.3f) * (1.f - 0.5f * Sty(O, EFootieStyle::Velvet)) : 0.f;
@@ -1891,12 +1899,13 @@ void AFootieMatch::Acquire()
 	const float Rel = (Ball->Vel - FVector(Best->Vel.X, Best->Vel.Y, 0)).Size();
 	const float Skill = (Best->Data.Dribbling * 0.6f + Best->Data.Passing * 0.4f) / 100.f;
 	const float Press = Pressure(Best) * (1.f - 0.6f * FMath::Min(1.f, Sty(Best, EFootieStyle::PressProof)));
-	const float Hard = Rel / 19.f + (Ball->Pos.Z > 0.5f ? 0.3f : 0.f) + Press * 0.25f;
+	const bool bMeant = bPassAir && PassInfo.Team == Best->Team && PassInfo.To == Best;
+	const float Hard = Rel / (bMeant ? 27.f : 19.f) + (Ball->Pos.Z > 0.5f ? (bMeant ? 0.18f : 0.3f) : 0.f) + Press * 0.25f;
 	// your own receiver: hold sprint for a sharp touch pushed into space, jockey to kill it dead under the sole
 	const bool bMine = Best == Controlled && !bAutoplay && Best->Team == UserTeam;
 	const bool bStopTouch = bMine && Input.bJockey, bPushTouch = bMine && !bStopTouch && Input.bSprint && Input.Move.SizeSquared() > 0.05f;
 	const float Q = Skill * 1.1f + 0.22f * Sty(Best, EFootieStyle::Velvet) - Hard * 0.8f + Rnd(-0.15f, 0.15f) + (bStopTouch ? 0.12f : 0.f) - (bPushTouch ? 0.06f : 0.f);
-	if (Q < -0.08f)
+	if (Q < (bMeant ? -0.3f : -0.08f))
 	{
 		// it bounces off him
 		Ball->Vel = Ball->Vel * -0.25f + FVector(Rnd(-3, 3), Rnd(-3, 3), 0) + FVector(Best->Vel.X, Best->Vel.Y, 0) * 0.7f; Ball->Vel.Z = FMath::Abs(Ball->Vel.Z) * 0.3f;
@@ -1963,6 +1972,29 @@ void AFootieMatch::CallRun(AFootiePlayer* P, const FVector2D& Dir)
 	Say(FString::Printf(TEXT("%s makes the run."), *Best->Data.Name), 1.8f);
 }
 
+void AFootieMatch::BodyContact()
+{
+	// a loose ball that nobody takes does not pass through people: it comes off shins, bodies and backs
+	if (Ball->Holder || Ball->Pos.Z > 1.85f) return;
+	const FVector2D B = XY(Ball->Pos), V(Ball->Vel.X, Ball->Vel.Y);
+	for (AFootiePlayer* P : AllPlayers())
+	{
+		if (!P || (P == LastKicker && Now() - LastKickTime < 0.25)) continue;
+		const FVector2D Rel = B - P->Pos; const float D = Rel.Size(), R = 0.26f + BallR;
+		if (D >= R || D < 1e-3f) continue;
+		const FVector2D N = Rel / D;
+		const FVector2D Vr = V - P->Vel; const float Vn = FVector2D::DotProduct(Vr, N);
+		Ball->Pos.X = P->Pos.X + N.X * R; Ball->Pos.Y = P->Pos.Y + N.Y * R;
+		if (Vn < 0.f)
+		{
+			const FVector2D Out = V - N * Vn * 1.45f; // most of the pace goes, it drops off him
+			Ball->Vel.X = Out.X * 0.55f; Ball->Vel.Y = Out.Y * 0.55f; Ball->Vel.Z *= 0.5f;
+			Ball->LastTouch = P; LastTouchTeam = P->Team;
+			if (-Vn > 8.f) KickSfx(0.15f);
+		}
+	}
+}
+
 void AFootieMatch::SnapshotOffside(int32 Team, AFootiePlayer* Kicker)
 {
 	// teammates beyond the second-last defender, the ball and halfway when the ball is played
@@ -1989,7 +2021,14 @@ void AFootieMatch::GainPossession(AFootiePlayer* P)
 	if (PassInfo.Team >= 0)
 	{
 		if (PassInfo.Team == P->Team && PassInfo.From != P) { Teams[P->Team].PassesOk++; Rate(PassInfo.From, 0.04f); LastPasser = PassInfo.From; LastPassAt = Now(); }
-		else if (PassInfo.Team != P->Team) LastPasser = nullptr;
+		else if (PassInfo.Team != P->Team)
+		{
+			LastPasser = nullptr;
+			if (UE_LOG_ACTIVE(LogTemp, Verbose) && PassInfo.From)
+				UE_LOG(LogTemp, Verbose, TEXT("Footie pass lost: intercepted  kind %d  len %.1f m  launch %.1f m/s  after %.2f s  cut %.1f m from the passer  receiver %.1f m from the ball"),
+					PassInfo.Kind, FVector2D::Distance(PassInfo.From->Pos, PassInfo.Target), PassInfo.Speed, Now() - PassInfo.At,
+					FVector2D::Distance(PassInfo.From->Pos, P->Pos), PassInfo.To ? FVector2D::Distance(PassInfo.To->Pos, XY(Ball->Pos)) : -1.f);
+		}
 		PassInfo = FPassInfo();
 	}
 	else if (!Ball->LastTouch || Ball->LastTouch->Team != P->Team) LastPasser = nullptr;
@@ -2106,6 +2145,8 @@ void AFootieMatch::Headers()
 		}
 		else { const FVector2D A = (G - P->Pos).GetSafeNormal(); V = FVector(A.X, A.Y, 0) * Rnd(12, 17); V.Z = Rnd(3, 6); }
 		const bool bFlick = !(FMath::Abs(P->Pos.X - G.X) < 18 && FMath::Abs(P->Pos.Y) < 15);
+		// a team-mate's cross or lofted ball met with the head is a completed pass
+		if (PassInfo.Team == P->Team && PassInfo.From && PassInfo.From != P) { T.PassesOk++; Rate(PassInfo.From, 0.04f); }
 		Ball->Kick(V, FVector::ZeroVector, P); PassInfo = FPassInfo();
 		if (bFlick) SnapshotOffside(P->Team, P); else { OffsideSet.Reset(); OffsideTeam = -1; } // a flick-on is a pass: offside applies
 		return;
@@ -2132,8 +2173,9 @@ bool AFootieMatch::Pass(AFootiePlayer* P, AFootiePlayer* To, EFootieKick Kind, T
 		if (To && !At.IsSet())
 		{
 			const float D0 = FVector2D::Distance(XY(Ball->Pos), To->Pos);
+			// lead him by where he will be, but a pass to feet never runs away from him: he also comes to meet it
 			const float Travel = FMath::Clamp(D0 / (bLofted ? 16.f : 11.f), 0.2f, 2.2f);
-			Tgt = To->Pos + To->Vel * Travel;
+			Tgt = To->Pos + To->Vel * (bThrough || bLofted ? Travel : FMath::Min(Travel, 0.7f) * 0.6f);
 		}
 		// error: passing skill, pressure, body shape, a first-time ball, sprinting and the weaker foot
 		const float PP = 1.f - 0.6f * FMath::Min(1.f, Sty(P, EFootieStyle::PressProof));
@@ -2148,13 +2190,17 @@ bool AFootieMatch::Pass(AFootiePlayer* P, AFootiePlayer* To, EFootieKick Kind, T
 		else if (bCross) Acc *= 1.f - 0.4f * FMath::Min(1.f, Sty(P, EFootieStyle::Whip));
 		else Acc *= 1.f - 0.4f * FMath::Min(1.f, Sty(P, EFootieStyle::Pinger));
 		if (PassAssist == 2 && P == Controlled && !bAutoplay) Acc *= 0.8f; // manual passes go exactly where aimed, give or take the strike
+		else if (PassAssist == 0 && P->Team == UserTeam && !bAutoplay && To) Acc *= 0.6f; // assisted: to the man you picked
 		FVector2D D = Tgt - XY(Ball->Pos); const float Dist = D.Size(); D = D.GetSafeNormal().GetRotated(FMath::RadiansToDegrees(Rnd(-1, 1) * Acc));
 		FVector Vel, Spin = FVector::ZeroVector;
 		if (!bLofted)
 		{
 			// an assisted pass arrives at a comfortable pace; a charged one is driven firmer
-			const float Arrive = Power > 0.05f ? FMath::Lerp(6.f, 12.f, Power) : bThrough ? 7.5f : 6.5f;
-			const float V0 = FMath::Clamp(FMath::Sqrt(Arrive * Arrive + 2 * 1.25f * Dist) * (1 + Rnd(-0.03f, 0.03f) * (1 + Acc * 5)), 7.f, 31.f);
+			// weighted to arrive at a crisp pace: solve the launch speed against the ball's real rolling friction
+			// (dv/dx = -(Roll + k v^2) / v, k = 0.6 Drag, as in AFootieBall::Integrate)
+			const float Arrive = Power > 0.05f ? FMath::Lerp(7.5f, 14.f, Power) : bThrough ? 9.f : 8.f;
+			const float K = Footie::Drag * 0.6f, E = FMath::Exp(2.f * K * Dist);
+			const float V0 = FMath::Clamp(FMath::Sqrt(((Footie::Roll + K * Arrive * Arrive) * E - Footie::Roll) / K) * (1 + Rnd(-0.03f, 0.03f) * (1 + Acc * 5)), 7.f, 31.f);
 			Vel = FVector(D.X * V0, D.Y * V0, Dist > 22 ? 1.2f : 0.2f);
 		}
 		else
@@ -2177,6 +2223,7 @@ bool AFootieMatch::Pass(AFootiePlayer* P, AFootiePlayer* To, EFootieKick Kind, T
 		AFootiePlayer* Recv = To;
 		if (!Recv) { float BD = 1e9f; for (AFootiePlayer* M : T.Players) if (M != P) { const float DD = FVector2D::Distance(M->Pos, Tgt); if (DD < BD) { BD = DD; Recv = M; } } }
 		PassInfo.Team = P->Team; PassInfo.To = Recv; PassInfo.From = P;
+		PassInfo.Target = Tgt; PassInfo.At = Now(); PassInfo.Speed = Vel.Size(); PassInfo.Kind = (int32)Kind;
 		SnapshotOffside(P->Team, P);
 		P->Cooldown = 0.3f;
 		if (P->Team == UserTeam && Recv) SetControlled(Recv);
@@ -2652,7 +2699,10 @@ void AFootieMatch::UserControl(float Dt)
 	}
 	const bool bHasBall = H == P;
 	P->bSprinting = Input.bSprint;
-	if (!bHasBall && bIdle && PassInfo.To == P && !H) { FVector2D At; InterceptTime(P, At); Steer(P, At, false); }
+	// the man you passed to comes to meet it: he attacks the ball unless you steer him clearly away
+	FVector2D MeetAt; const bool bMeet = !bHasBall && PassInfo.To == P && PassInfo.Team == UserTeam && !H && (InterceptTime(P, MeetAt), true)
+		&& (bIdle || FVector2D::DotProduct(Mv.GetSafeNormal(), (MeetAt - P->Pos).GetSafeNormal()) > -0.3f);
+	if (bMeet) { Steer(P, MeetAt + Mv * 1.2f, Input.bSprint || FVector2D::Distance(P->Pos, MeetAt) > 6.f); }
 	else if (Input.bJockey && !bHasBall && H) { P->WantVel = Mv * 3.6f; P->WantFaceYaw = YawOf(XY(Ball->Pos) - P->Pos); P->bSprinting = false; }
 	else if (Input.bPassHeld && !bHasBall && H && H->Team != UserTeam && !H->bHolding)
 	{
@@ -2743,9 +2793,11 @@ void AFootieMatch::UpdateCamera(float Dt)
 	}
 	else
 	{
-		const bool bTele = CamMode == 1; const float H = bTele ? 13.f : 19.f, Dd = bTele ? 20.f : 28.f;
-		Pos = FVector(CamFocus.X * 0.9f, -(HalfW + Dd) + CamFocus.Y * 0.1f, H);
-		Look = FVector(CamFocus.X, CamFocus.Y * 0.72f - 2.f, 0); Fov = bTele ? 40.f : 37.f;
+		// the camera works from the front of the TV gantry: never drift back behind its rail and the stand's back wall
+		const bool bTele = CamMode == 1; const float H = bTele ? 13.f : 19.5f, Dd = bTele ? 20.f : 26.f;
+		Pos = FVector(CamFocus.X * 0.9f, -(HalfW + Dd) + CamFocus.Y * 0.06f, H);
+		// aim nearly on the ball's line, so play on the near touchline stays clear of the minimap and the player card
+		Look = FVector(CamFocus.X, CamFocus.Y * 0.86f - 2.5f, 0); Fov = bTele ? 40.f : 37.f;
 	}
 	const FVector WP = PitchToWorldPos(Pos), WL = PitchToWorldPos(Look);
 	BroadcastCam->SetActorLocationAndRotation(FMath::VInterpTo(BroadcastCam->GetActorLocation(), WP, Dt, 4.f), (WL - WP).Rotation());
@@ -3055,6 +3107,18 @@ void AFootieMatch::DebugKeeperAnim(int32 Which, float Side)
 		if (UAnimSequenceBase* S = LoadAnim(*A[FMath::Clamp(Which, 0, 5)])) P->PlayOneShot(S, 0.f);
 		return;
 	}
+}
+
+void AFootieMatch::DebugCarry(float X, float Y, float FaceDeg)
+{
+	if (!Ball || State == EFootieState::Menu) return;
+	AFootiePlayer* P = Controlled && Controlled->Team == 0 && !Controlled->IsGK() ? Controlled : nullptr;
+	if (!P) for (AFootiePlayer* Q : Teams[0].Players) if (Q && !Q->IsGK()) { P = Q; break; }
+	if (!P) return;
+	const float Yaw = FMath::DegreesToRadians(FaceDeg);
+	Teleport(P, FVector2D(X, Y), Yaw);
+	Ball->Holder = nullptr; Ball->Place(X + FMath::Cos(Yaw) * 0.4f, Y + FMath::Sin(Yaw) * 0.4f); Ball->Vel = FVector::ZeroVector;
+	State = EFootieState::Play; GainPossession(P);
 }
 
 void AFootieMatch::DebugSpray()

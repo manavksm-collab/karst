@@ -63,6 +63,12 @@ Build-up play:
 - **Match-up:** when defending, hold J / A to close the carrier down goal-side and stay with him; the stick changes the angle you show him. It nicks the ball when he lets it run off his foot. A tap of J / A next to him is still a standing tackle.
 - **First touch:** hold sprint as the ball arrives for a sharp touch pushed into space, or jockey (LT) to kill it dead and pick a pass.
 
+Passing and the ball:
+- **Pass weight:** a pass is struck so it arrives at a crisp pace (about 8 m/s to feet, 9 m/s for a through ball, up to 14 m/s when held). The launch speed is solved against the ball's real rolling friction and drag.
+- **Assisted passing:** the pass goes to the man you picked, led only a little when he is running, and he comes to meet it unless you steer him clearly away. A pass meant for him is easier to control than a loose ball.
+- **Defenders:** they read a pass a beat after it is struck (sooner on harder levels and for players with the Anticipate playstyle).
+- **The ball and bodies:** a loose ball that nobody takes comes off shins and bodies instead of passing through players.
+
 Playing roles and playstyles. Every player has a playing role, which decides how he moves off the ball:
 - **Forwards:** poacher, target forward, false nine.
 - **Wide players:** inside forward, wide runner.
@@ -237,11 +243,12 @@ Without these assets the stadium still builds, and the posed-mannequin crowd fil
 Running, turning, stopping, jockeying and idling come from Epic's free **Game Animation Sample** (Fab), driven by motion matching. Kicks, headers, tackles, dives and celebrations still play over it.
 
 1. Create the sample project from Fab (Epic Games Launcher > Develop > Fab > Game Animation Sample > Create project), next to FOOTie.
-2. Copy these folders from its `Content` into FOOTie's `Content`, keeping the same paths, with nothing renamed: `Blueprints`, `Audio`, `Input`, `Misc`, `Characters/UEFN_Mannequin` and `Characters/UE5_Mannequins`. That is about 3 GB.
-3. Enable the sample's plugins in `FOOTie.uproject`: PoseSearch, Chooser, AnimationWarping, MotionWarping, AnimationLocomotionLibrary, AnimationLayering, CurveExpression, Mover, NetworkPrediction, ChaosMover, MoverExamples, MovieSceneAnimMixer, DrawDebugLibrary, SmartObjects, Locomotor, GameplayInteractions, RigLogic, LiveLink, LiveLinkControlRig and HairStrands.
-4. Run `Tools/setup_motion_matching.py`. It lets the Manny kick clips play on the sample's mannequin.
-5. In `/Game/Blueprints/SandboxCharacter_CMC_ABP`, replace the function `Update_PropertiesFromCharacter` with `Tools/motion_matching_props.dsl`. This is the unreal-mcp `BlueprintTools.write_graph_dsl` format; by hand, rebuild the same graph. The function reads the footballer through `UFootieAnimLib`: his CharacterMovement, gait (walk, run or sprint) and whether he faces his run or strafes (jockeying, receiving). It does not read the sample character's interface. Edit the sample's Blueprint itself, not a copy, because the sample's chooser tables only accept that class.
-6. The first Play builds the pose-search databases, which takes a minute or two.
+2. Copy the sample's `[/Script/Engine.DataDrivenConsoleVariableSettings]` section from its `Config/DefaultEngine.ini` into FOOTie's (keep `DDCVar.ThreadSafeAnimationUpdate.Enable` off). Without it, every character logs "Failed to find console variable" every frame. That flood cost about 2.4 ms a frame in development builds and stalled the exit for over a minute while the log caught up.
+3. Copy these folders from its `Content` into FOOTie's `Content`, keeping the same paths, with nothing renamed: `Blueprints`, `Audio`, `Input`, `Misc`, `Characters/UEFN_Mannequin` and `Characters/UE5_Mannequins`. That is about 3 GB.
+4. Enable the sample's plugins in `FOOTie.uproject`: PoseSearch, Chooser, AnimationWarping, MotionWarping, AnimationLocomotionLibrary, AnimationLayering, CurveExpression, Mover, NetworkPrediction, ChaosMover, MoverExamples, MovieSceneAnimMixer, DrawDebugLibrary, SmartObjects, Locomotor, GameplayInteractions, RigLogic, LiveLink, LiveLinkControlRig and HairStrands.
+5. Run `Tools/setup_motion_matching.py`. It lets the Manny kick clips play on the sample's mannequin.
+6. In `/Game/Blueprints/SandboxCharacter_CMC_ABP`, replace the function `Update_PropertiesFromCharacter` with `Tools/motion_matching_props.dsl`. This is the unreal-mcp `BlueprintTools.write_graph_dsl` format; by hand, rebuild the same graph. The function reads the footballer through `UFootieAnimLib`: his CharacterMovement, gait (walk, run or sprint) and whether he faces his run or strafes (jockeying, receiving). It does not read the sample character's interface. Edit the sample's Blueprint itself, not a copy, because the sample's chooser tables only accept that class.
+7. The first Play builds the pose-search databases, which takes a minute or two.
 
 How it works:
 - Each footballer's character mesh becomes the sample's UEFN mannequin, running the sample's CMC motion-matching graph.

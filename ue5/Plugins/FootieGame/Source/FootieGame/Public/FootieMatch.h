@@ -243,6 +243,8 @@ public:
 	// photo checks: a shot from 12 m into the goal at Side (+1/-1) with the keeper stepped aside; a keeper clip on demand
 	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugShotIntoNet(int32 Side, float AimY, float AimZ, float Speed);
 	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugKeeperAnim(int32 Which, float Side);
+	// photo checks: put a home outfield player on (X, Y) in pitch metres with the ball at his feet
+	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugCarry(float X, float Y, float FaceDeg);
 	// testing: menu mode (0 exhibition, 1 league, 2 cup) and the squad sheet
 	UFUNCTION(BlueprintCallable, Category = "Footie|Debug") void DebugMenu(int32 InMode, bool bSquad, int32 Len = -1);
 	// testing: kick off from the menu as if KICK OFF were confirmed (watching when bWatch)
@@ -431,7 +433,7 @@ private:
 	EFootieRestart RestartType = EFootieRestart::Kickoff; int32 RestartTeam = 0; FVector2D RestartSpot; float RestartTime = 0.f;
 	UPROPERTY() AFootiePlayer* Taker = nullptr;
 	TSet<AFootiePlayer*> OffsideSet; int32 OffsideTeam = -1;
-	struct FPassInfo { int32 Team = -1; AFootiePlayer* To = nullptr; AFootiePlayer* From = nullptr; } PassInfo;
+	struct FPassInfo { int32 Team = -1; AFootiePlayer* To = nullptr; AFootiePlayer* From = nullptr; FVector2D Target = FVector2D::ZeroVector; double At = 0.0; float Speed = 0.f; int32 Kind = 0; } PassInfo;
 	AFootiePlayer* ThrowInBy = nullptr; // a throw-in nobody else has touched yet: it cannot score directly
 	void SnapshotOffside(int32 Team, AFootiePlayer* Kicker);
 	bool CallOffside(AFootiePlayer* P);   // P plays the ball from an offside position: whistle, free kick
@@ -442,6 +444,7 @@ private:
 	// a run called by the man on the ball: that teammate attacks the space behind for a few seconds
 	TWeakObjectPtr<AFootiePlayer> CalledRunner; double CalledRunUntil = 0.0;
 	bool OneTwoLive(int32 Team) const;
+	void BodyContact();
 	bool ReturnOneTwo(AFootiePlayer* P, bool bThrough);  // P plays it back into the runner's path
 	void CallRun(AFootiePlayer* P, const FVector2D& Dir);
 	TFunction<void()> Pending; float PendingAt = 0.f;

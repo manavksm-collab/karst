@@ -36,9 +36,10 @@ namespace FootieDraw
 	{
 		if (!C || S.IsEmpty() || Col.A <= 0.f) return 0.f;
 		const FVector2D Sz = Measure(S, Px, bBold);
-		const float X0 = A == Left ? X : A == Centre ? X - Sz.X * 0.5f : X - Sz.X;
-		FCanvasTextItem T(FVector2D(X0, Y), FText::FromString(S), Font(Px, bBold), Col);
-		if (Shadow > 0) T.EnableShadow(FLinearColor(0, 0, 0, 0.6f * Col.A), FVector2D(Shadow, Shadow));
+		// whole pixels keep the glyphs sharp; a drop shadow only helps light text (under dark text on a bright panel it smears)
+		const float X0 = FMath::RoundToFloat(A == Left ? X : A == Centre ? X - Sz.X * 0.5f : X - Sz.X);
+		FCanvasTextItem T(FVector2D(X0, FMath::RoundToFloat(Y)), FText::FromString(S), Font(Px, bBold), Col);
+		if (Shadow > 0 && Col.GetLuminance() > 0.45f) T.EnableShadow(FLinearColor(0, 0, 0, 0.6f * Col.A), FVector2D(FMath::RoundToFloat(FMath::Max(1.f, Shadow)), FMath::RoundToFloat(FMath::Max(1.f, Shadow))));
 		C->DrawItem(T);
 		return Sz.X;
 	}
